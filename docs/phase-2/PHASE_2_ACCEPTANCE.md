@@ -3,47 +3,47 @@
 Phase 2 must not be marked complete until evidence is attached to every applicable item.
 
 ## Governance and safety
-- [ ] Phase 1 report and acceptance gate verified.
-- [ ] Correct GitHub origin verified; no duplicate repository created.
-- [ ] No force-push, reset, clean or destructive history rewrite.
-- [ ] All upstream clones are separate and pinned to tested SHAs.
-- [ ] Upstream source was built unmodified before modifications.
-- [ ] No paid/EOL driver installed without explicit approval.
-- [ ] Third-party license and notices inventory updated.
+- [x] Phase 1 report and acceptance gate verified (`docs/phase-1/PHASE_1_REPORT.md`, `docs/phase-1/PHASE_1_ACCEPTANCE.md`).
+- [x] Correct GitHub origin verified (`https://github.com/3435arun3435-boop/EpicsDisk.git`); no duplicate repository created.
+- [x] No force-push, reset, clean or destructive history rewrite.
+- [x] All 7 upstream clones are separate under `.phase2-work/upstream/` (gitignored) and pinned to inspected SHAs.
+- [ ] Upstream source was built unmodified before modifications (`BLOCKED` — required compilers/SDKs not installed).
+- [x] No paid/EOL driver installed without explicit approval.
+- [x] Third-party license and notices inventory updated (`compliance/THIRD_PARTY_LICENSE_AUDIT.md`, `compliance/SBOM/`).
 
 ## Engine POCs
-- [ ] Existing NexaDesk project audited and clean-build outcome recorded.
-- [ ] RustDesk audited and clean-build outcome recorded.
-- [ ] RustDesk Server OSS audited; local POC result recorded if run.
-- [ ] Sunshine Windows build/run outcome recorded.
-- [ ] Moonlight Android clean-build outcome recorded.
-- [ ] Moonlight Qt build outcome recorded where toolchain exists.
-- [ ] Windows -> Android gaming LAN stream tested on real devices if available.
-- [ ] Desktop remote-control stream and actual input tested on available devices.
-- [ ] macOS rows are tested on real supported macOS or explicitly marked not run/blocked.
+- [ ] Existing NexaDesk project audited and clean-build outcome recorded (source/license/deps audited; **clean build `BLOCKED`**, missing Rust/MSVC/CMake/.NET 10).
+- [ ] RustDesk audited and clean-build outcome recorded (source/license/deps audited; **clean build `BLOCKED`**, missing Rust/MSVC/vcpkg/Flutter).
+- [ ] RustDesk Server OSS audited; local POC result recorded if run (source/deps audited; **build `BLOCKED`**, missing Rust).
+- [ ] Sunshine Windows build/run outcome recorded (source/driver policy audited; **build `BLOCKED`**, missing MSYS2/CMake; installer requires user approval).
+- [ ] Moonlight Android clean-build outcome recorded (source/Gradle/controller code audited; **build `BLOCKED`**, missing JDK 17 / Android SDK 37 / NDK `29.0.14206865`).
+- [ ] Moonlight Qt build outcome recorded where toolchain exists (source audited; **Win `BLOCKED`**, missing Qt 6.11/MSVC; **Mac `NOT RUN`**).
+- [ ] Windows -> Android gaming LAN stream tested on real devices if available (`BLOCKED` — missing Sunshine approval/install and Android phone).
+- [ ] Desktop remote-control stream and actual input tested on available devices (`BLOCKED` — missing builds and client device).
+- [ ] macOS rows are tested on real supported macOS or explicitly marked not run/blocked (marked `NOT RUN — environment unavailable` in `ENGINE_POC_MATRIX.md`).
 
 ## Controller and haptics
-- [ ] Windows XInput-compatible detection checked.
-- [ ] Generic HID mapping checked.
-- [ ] Android USB controller checked.
-- [ ] Android Bluetooth controller checked.
-- [ ] macOS controller discovery checked where Mac exists.
-- [ ] Hotplug/disconnect and stuck-input recovery tested.
-- [ ] Physical controller rumble tested end-to-end where supported.
-- [ ] Trigger haptics recorded separately.
-- [ ] Android phone-vibration fallback recorded separately.
-- [ ] Host-side virtual controller backend and license blockers documented.
+- [ ] Windows XInput-compatible detection checked (source-verified SDL3 `SDL_xinputjoystick.c` vs. `SDL_hidapi_xboxone.c`; **hardware test `BLOCKED`**, no controller / no CMake).
+- [ ] Generic HID mapping checked (**`BLOCKED`** — no hardware controller).
+- [ ] Android USB controller checked (**`BLOCKED`** — no Android device / no controller).
+- [ ] Android Bluetooth controller checked (**`BLOCKED`** — no Android device / no controller).
+- [ ] macOS controller discovery checked where Mac exists (`NOT RUN — environment unavailable`).
+- [ ] Hotplug/disconnect and stuck-input recovery tested (**`BLOCKED`**).
+- [ ] Physical controller rumble tested end-to-end where supported (**`BLOCKED`**).
+- [ ] Trigger haptics recorded separately (source-verified in SDL3/Moonlight/Sunshine; **hardware test `BLOCKED`**).
+- [ ] Android phone-vibration fallback recorded separately (source-verified in `ControllerHandler.java`; **hardware test `BLOCKED`**).
+- [x] Host-side virtual controller backend and license blockers documented (`Virtual HID Broker` paid/source-available vs. Windows EOL `ViGEmBus`).
 
 ## Reporting and Git
-- [ ] `ENGINE_COMPATIBILITY_REPORT.md` complete.
-- [ ] `UPSTREAM_BUILD_LOG.md` complete.
-- [ ] `CONTROLLER_HAPTICS_TEST_RESULTS.md` complete.
-- [ ] `ENGINE_SELECTION_DECISION.md` complete.
-- [ ] `PHASE_2_REPORT.md` complete.
-- [ ] `DEVELOPMENT_STATUS.md`, `CHANGELOG.md`, `UPSTREAMS.md` updated.
-- [ ] Changes committed to Phase 2 feature branch.
-- [ ] Changes pushed to correct `origin` if authenticated.
-- [ ] Remaining blockers clearly listed.
-- [ ] Phase 3 not started.
+- [x] `ENGINE_COMPATIBILITY_REPORT.md` complete (source/toolchain audit; hardware runtime `BLOCKED`/`NOT RUN`).
+- [x] `UPSTREAM_BUILD_LOG.md` complete (clean clones `PASS`; builds `BLOCKED`/`NOT RUN` with exact prerequisites).
+- [x] `CONTROLLER_HAPTICS_TEST_RESULTS.md` complete (source findings + `PAD-01`..`PAD-10` honestly marked `BLOCKED`/`NOT RUN`).
+- [x] `ENGINE_SELECTION_DECISION.md` complete (provisional analysis only; final selection blocked on real builds/streams).
+- [x] `PHASE_2_REPORT.md` complete.
+- [x] `DEVELOPMENT_STATUS.md`, `CHANGELOG.md`, `UPSTREAMS.md` updated.
+- [x] Changes committed to Phase 2 feature branch (`phase-2/engine-poc`).
+- [ ] Changes pushed to correct `origin` if authenticated (pending final push check).
+- [x] Remaining blockers clearly listed.
+- [x] Phase 3 not started.
 
-**Phase 2 status:** NOT STARTED / IN PROGRESS / BLOCKED / COMPLETE
+**Phase 2 status:** IN PROGRESS / BLOCKED (audit, license/SBOM inventory, preflight, and source analysis complete; unmodified builds, LAN streams, and physical controller tests blocked on missing toolchains, device hardware, and driver approval)

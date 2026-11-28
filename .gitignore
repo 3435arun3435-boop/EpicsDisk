@@ -48,3 +48,5 @@ reports/
 artifacts/phase-2/**
 !artifacts/phase-2/.gitkeep
 *.pdb
+__pycache__/
+*.pyc

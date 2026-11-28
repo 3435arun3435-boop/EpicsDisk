@@ -4,6 +4,12 @@ All notable NexaDesk changes are recorded here. Entries describe committed, revi
 
 ## [Unreleased]
 
+### Added — 2026-11-28 (Phase 2 upstream audit & evidence records)
+- Generated Windows 11 preflight record (`artifacts/phase-2/phase2-preflight.txt`, gitignored) and cloned all 7 upstream repositories unmodified into `.phase2-work/upstream/` (gitignored).
+- Added `compliance/THIRD_PARTY_LICENSE_AUDIT.md`, `compliance/SBOM/README.md`, `compliance/SBOM/generate_upstream_sbom.py`, and `compliance/SBOM/upstream-manifests-inventory.json`.
+- Added `docs/phase-2/UPSTREAM_BUILD_LOG.md`, `docs/phase-2/ENGINE_COMPATIBILITY_REPORT.md`, `docs/phase-2/CONTROLLER_HAPTICS_TEST_RESULTS.md`, `docs/phase-2/ENGINE_SELECTION_DECISION.md`, `docs/phase-2/PHASE_2_REPORT.md`, and `docs/decisions/ADR-0003-engine-selection.md` (Proposed/Provisional).
+- Populated `docs/phase-2/ENGINE_POC_MATRIX.md`, `docs/phase-2/PHASE_2_ACCEPTANCE.md`, `UPSTREAMS.md`, and `DEVELOPMENT_STATUS.md` with exact audited commit SHAs, Sunshine `Virtual HID Broker` vs. EOL `ViGEmBus` source findings, SDL3 `SDL_xinputjoystick.c` vs. HIDAPI findings, and honest `BLOCKED` / `NOT RUN` build/hardware gates.
+
 ### Added — 2026-11-28 (Phase 2 starter kit)
 - Added Phase 2 start guide, Antigravity execution task, engine POC matrix, controller/haptics test plan, upstream build log template, Phase 2 acceptance checklist, and non-invasive Windows preflight script (`scripts/phase2_preflight.ps1`).
 - Updated `.gitignore` to exclude `.phase2-work/` and generated `artifacts/phase-2/` outputs.
