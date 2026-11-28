@@ -25,10 +25,13 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $visibility = if ($Private) { "--private" } else { "--public" }
+$owner = gh api user --jq .login
+if ($LASTEXITCODE -ne 0 -or -not $owner) { throw "Could not determine the authenticated GitHub account." }
+$fullName = "$owner/$RepositoryName"
 $description = "Personal remote desktop and game streaming platform with adaptive UI, controller detection and haptics."
 
 # Create the repository if it does not already exist under the authenticated account.
-gh repo view $RepositoryName *> $null
+gh repo view $fullName *> $null
 $repoExists = ($LASTEXITCODE -eq 0)
 
 if (-not $repoExists) {
@@ -37,7 +40,7 @@ if (-not $repoExists) {
         throw "GitHub repository creation or initial push failed. Review the gh output and retry."
     }
 } else {
-    $remoteUrl = gh repo view $RepositoryName --json url --jq .url
+    $remoteUrl = gh repo view $fullName --json url --jq .url
     if ($LASTEXITCODE -ne 0 -or -not $remoteUrl) {
         throw "Could not resolve the existing GitHub repository URL."
     }
@@ -57,4 +60,4 @@ if (-not $repoExists) {
 }
 
 Write-Host "GitHub repository is ready:" -ForegroundColor Green
-gh repo view $RepositoryName --json url --jq .url
+gh repo view $fullName --json url --jq .url
