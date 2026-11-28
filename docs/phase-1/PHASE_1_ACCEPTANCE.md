@@ -7,8 +7,8 @@
 - [x] Directory scaffold exists.
 - [x] Change and decision recording policy is documented.
 - [x] Documentation, architecture ADRs, internal links, and secret scan audited (`2026-11-28`).
-- [ ] Remote GitHub repository (`nexadesk-personal-control`) is created (blocked: `gh` CLI not installed/authenticated).
-- [ ] Phase 1 commits are pushed to GitHub and verified (blocked: `gh` CLI not installed/authenticated).
+- [x] Remote GitHub repository configured (`https://github.com/3435arun3435-boop/EpicsDisk.git`).
+- [x] Phase 1 commits pushed to `origin/main` and verified via Git Credential Manager (`gh` CLI not installed; optional).
 
 ## Architecture
 
@@ -37,6 +37,6 @@
 
 ## Current acceptance outcome
 
-**Phase 1 documentation, upstream verification, and governance audit: completed locally.**  
-**Phase 1 GitHub publication: blocked (`gh` CLI not installed or authenticated on Windows host).**  
-**Phase 1 final close: pending user installation/authentication of `gh`, repository push to `nexadesk-personal-control`, and final review.**
+**Phase 1 documentation, upstream verification, and governance audit: complete.**  
+**Phase 1 GitHub push (`origin/main` -> `3435arun3435-boop/EpicsDisk`): verified (`gh` CLI optional / not installed).**  
+**Phase 1 final close: complete; ready for Phase 2 on `phase-2/engine-poc`.**

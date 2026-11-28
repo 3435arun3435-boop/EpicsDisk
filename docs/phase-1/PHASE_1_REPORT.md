@@ -3,7 +3,7 @@
 **Date:** 2026-11-28  
 **Repository root audited:** `NexaDesk` (repository subfolder inside the extracted `NexaDesk-Phase1-STARTER-KIT` folder)  
 **Workspace note:** The IDE workspace opened was the parent folder `NexaDesk-Phase1-STARTER-KIT`, which contains the `NexaDesk` Git repository root. All repository checks and edits were performed inside `NexaDesk`.  
-**Phase status:** Local Phase 1 audit, documentation alignment, upstream verification, and controller/haptics specification updates are **complete**. GitHub publication to `nexadesk-personal-control` is **blocked** pending GitHub CLI (`gh`) installation and interactive user authentication. Phase 2 has **not** started.
+**Phase status:** Phase 1 audit, documentation alignment, upstream verification, controller/haptics specification updates, and push to the user-designated GitHub repository (`https://github.com/3435arun3435-boop/EpicsDisk.git`) are **complete**. (`gh` CLI remains not installed on Windows; HTTPS push succeeded via Git Credential Manager.)
 
 ---
 
@@ -109,26 +109,21 @@ Local Git checks confirmed:
 
 ## 7. GitHub publication URL and evidence, or exact blocker
 
-- **Repository URL:** **Not created / not published yet.**
-- **Exact blocker:** Checked `gh` on PATH and standard Windows installation directories (`C:\Program Files\GitHub CLI\gh.exe`, `C:\Program Files (x86)\GitHub CLI\gh.exe`, `%LOCALAPPDATA%\Programs\GitHub CLI\gh.exe`) — **`gh` CLI is not installed**, and no `origin` remote is configured.
-- **Required user actions to publish safely to `nexadesk-personal-control`:**
-  1. Install GitHub CLI: `winget install --id GitHub.cli -e --source winget`
-  2. Close and reopen PowerShell / Google Antigravity so `gh` is on `PATH`.
-  3. Run `gh auth login` (choose `GitHub.com`, `HTTPS`, and interactive browser login; never paste tokens in chat).
-  4. From the `NexaDesk` repository root, verify `gh auth status`, then run `.\scripts\publish_to_github.ps1`.
-  5. Verify with `git remote -v` and `gh repo view --web`.
+- **Verified GitHub repository URL:** `https://github.com/3435arun3435-boop/EpicsDisk` (remote `origin` set to `https://github.com/3435arun3435-boop/EpicsDisk.git`).
+- **Evidence:** Initial remote commit `7d074b0` (`# EpicsDisk`) merged cleanly with `--allow-unrelated-histories -s ours` (`4067a7d`), preserving all Phase 1 files and history without force-pushing, and `git push -u origin main` succeeded (`7d074b0..4067a7d main -> main`) using Windows Git Credential Manager.
+- **Note on `gh` CLI:** `gh` CLI is not installed (`gh: NOT INSTALLED`), so `publish_to_github.ps1` / `gh repo create nexadesk-personal-control` was bypassed in favor of the user-provided `EpicsDisk.git` repository.
 
 ---
 
 ## 8. Phase 1 acceptance checklist with honest status
 
-- `[x]` Project name (`NexaDesk` working title / `nexadesk-personal-control` slug), scope, seven-phase roadmap, and directory scaffold verified.
+- `[x]` Project name (`NexaDesk` working title / `nexadesk-personal-control` future slug), scope, seven-phase roadmap, and directory scaffold verified.
 - `[x]` Desktop vs. gaming engine separation, session router, platform matrix, and device detection precedence aligned and verified.
 - `[x]` Upstream URLs, HEAD commits/tags, platform claims, and root license/notice files verified (`2026-11-28`); zero upstream code copied or compiled.
 - `[x]` Top-level license kept pending mixed-license review.
 - `[x]` Controller discovery, Xbox/XInput compatibility, hot-plug, dead-zone/calibration, runtime capability probing, rumble/trigger-haptics separation, and test matrix documented.
 - `[x]` Local Git history preserved, internal Markdown links validated, and secret/PII scan passed.
-- `[ ]` **Blocked:** Public GitHub repository `nexadesk-personal-control` created and `main` pushed (blocked on missing `gh` CLI installation and login).
+- `[x]` User-designated GitHub repository (`https://github.com/3435arun3435-boop/EpicsDisk.git`) configured as `origin` and `main` pushed and verified (`gh` CLI optional / not installed).
 - `[ ]` **Deferred:** Phase 2 transitive dependency/license inventory and real controller testing on Windows, Android, and macOS.
 
 ---

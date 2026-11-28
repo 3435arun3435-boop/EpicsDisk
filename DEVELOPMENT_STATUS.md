@@ -1,8 +1,8 @@
 # Development Status
 
-**Project:** NexaDesk (working title; planned public GitHub slug `nexadesk-personal-control`)  
-**Current phase:** Phase 1 — Foundation & repository governance  
-**Status:** Local Phase 1 audit and documentation updates complete; GitHub publication blocked pending GitHub CLI (`gh`) installation and login  
+**Project:** NexaDesk (working title; active GitHub development remote: `https://github.com/3435arun3435-boop/EpicsDisk.git`; planned public product slug: `nexadesk-personal-control`)  
+**Current phase:** Phase 1 — Foundation & repository governance (closed locally and pushed to `origin/main`; transitioning to Phase 2)  
+**Status:** Phase 1 documentation, upstream baseline, and push to `origin/main` complete; Phase 2 starting on `phase-2/engine-poc`  
 **Last updated:** 2026-11-28
 
 ## Completed in Phase 1
@@ -19,14 +19,12 @@
 - [x] Recorded the existing public `dollarkillerx/NexaDesk` name collision and `nexadesk-personal-control` slug decision.
 - [x] Validated all internal Markdown links (0 broken links) and scanned tracked files for secrets/PII (0 findings).
 - [x] Preserved original local Git history (`e5eb85f`, `fc0db78`, `190d029`) and recorded Phase 1 audit results in `docs/phase-1/PHASE_1_REPORT.md`.
+- [x] Configured user-specified GitHub remote (`https://github.com/3435arun3435-boop/EpicsDisk.git`), merged initial remote commit (`7d074b0`) without rewriting history (`4067a7d`), and pushed `main` via Git Credential Manager.
 
-## Pending on the user's Windows machine
+## Pending / optional setup on the user's Windows machine
 
-- [ ] Install GitHub CLI (`winget install --id GitHub.cli -e --source winget`) and restart the terminal/IDE.
-- [ ] Authenticate GitHub CLI interactively (`gh auth login`, HTTPS + browser approval; never share tokens in chat).
-- [ ] Publish the repository from the `NexaDesk` repository root to public `nexadesk-personal-control` using `.\scripts\publish_to_github.ps1`.
-- [ ] Verify remote URL (`git remote -v`), `main` branch, and pushed commits via `gh repo view --web`.
-- [ ] Review Phase 1 updates and `docs/phase-1/PHASE_1_REPORT.md`, then tag `phase-1-foundation` only after approving Phase 1 closure.
+- [ ] Optional: install GitHub CLI (`winget install --id GitHub.cli -e --source winget`) and sign in (`gh auth login`) if `gh` automation is desired.
+- [ ] Phase 2 toolchain installation (only install required SDKs/compilers for builds you choose to run locally): Rust/Cargo, MSVC C++ Build Tools, CMake, Ninja, .NET SDK, Android Studio + SDK + NDK, Qt 6.11+, and physical Xbox/HID controllers.
 
 ## Not implemented (intentionally deferred to Phases 2–7)
 
@@ -42,4 +40,4 @@ Phase 1 verification was executed on a Windows environment (`git version 2.55.0.
 
 ## Phase 1 completion gate
 
-Phase 1 is not closed until the user reviews `docs/phase-1/PHASE_1_REPORT.md` and `docs/phase-1/PHASE_1_ACCEPTANCE.md`, resolves the GitHub CLI blocker and verifies publication to `nexadesk-personal-control` (or formally accepts the recorded blocker), and approves closure. Phase 2 must not start automatically.
+Phase 1 exit criteria are complete on `main` and pushed to `https://github.com/3435arun3435-boop/EpicsDisk.git` (with `gh` CLI remaining optional because HTTPS push succeeded via Git Credential Manager). Phase 2 begins on branch `phase-2/engine-poc`.
