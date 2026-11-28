@@ -61,9 +61,10 @@ Per Phase 2 runbook policy, Stage A/B toolchains, a standalone local-only Sunshi
 - **Outcome:**
   - Clean clone: **PASS**
   - Source build: **BLOCKED** (`cmake` `4.4.4` and `ninja` `1.13.2` installed, but `MSYS2 UCRT64` package set intentionally deferred)
-  - Prebuilt `v2026.914.233613` AMD64 Lite checksum & local process + Web UI smoke test: **PASS** (launched in current user session, no service added; `dxgi-info` detected `NVIDIA GeForce GTX 1650`; `h264_nvenc` and `hevc_nvenc` probes succeeded; `https://localhost:47990` returned `HTTP 307`; `audio-info` reported `Found 0 audio devices`; `ViGEmBus` absent so gamepad input disabled; temporary process stopped cleanly after verification because unconfigured `0.0.0.0:47990` had `Public`-profile `Query User` Windows Firewall allow rules)
-  - Real LAN stream / Input / Audio: **BLOCKED** (no Android client attached; `0` audio output/loopback devices detected; firewall rules must be scoped Private-only first)
-  - Controller / Rumble: **BLOCKED / RESEARCH ONLY — NOT INSTALLED** (no virtual HID driver installed per policy)
+  - Prebuilt `v2026.914.233613` AMD64 Lite checksum & local process + Web UI smoke test: **PASS** (user session, `origin_web_ui_allowed = pc`, zero Windows services, zero virtual HID drivers; firewall rules hardened to `Private` + `LocalSubnet`; `https://localhost:47990` `HTTP 307`, `10.227.248.12:47990` `HTTP 403`)
+  - Real Windows 11 -> Android LAN stream (Video & Pairing): **PASS** (paired `moto g34 5G` on Android `15` over Wi-Fi `10.227.248.12`; `Desktop` session streamed `1920x1080` via `hevc_nvenc` GTX 1650 -> Android `MediaCodec` `QC2Comp hevcDLowLat` up to `59.54 fps`)
+  - Audio capture in stream: **BLOCKED** (`sunshine.log` reported `Couldn't get default audio endpoint [0x80070490]` / `Found 0 audio devices` — no speaker/headphone attached to PC)
+  - Controller / Rumble: **BLOCKED / RESEARCH ONLY — NOT INSTALLED** (no physical controller attached and no virtual HID driver installed per policy)
 
 ## 5. Moonlight Android (`moonlight-stream/moonlight-android`)
 - **URL:** `https://github.com/moonlight-stream/moonlight-android.git`
@@ -74,7 +75,8 @@ Per Phase 2 runbook policy, Stage A/B toolchains, a standalone local-only Sunshi
 - **Outcome:**
   - Clean clone & submodule init (`moonlight-common-c` `874ac954`, `enet` `aca87840`, `nanors` `b1e3c22c`) + Stage B SDKs: **PASS**
   - Configure / Build / APK (`./gradlew.bat assembleNonRootDebug --no-daemon`, gitignored `local.properties` pointing to `D:\Android\Sdk` + `ndk\29.0.14206865`): **PASS** (`BUILD SUCCESSFUL in 2m 6s`, `48` tasks executed; AGP `9.4.0` + Gradle `9.7.1` resolved `platforms/android-37.0` and NDK `29.0.14206865`; produced `app/build/outputs/apk/nonRoot/debug/app-nonRoot-debug.apk` `17,710,517` bytes)
-  - Device install / Stream / Controller / Rumble: **BLOCKED** (`adb devices -l` is empty; no physical Android phone attached)
+  - Device install & Live LAN stream (`moto g34 5G`, Android `15`, SDK `35`, Wi-Fi `10.227.248.32`): **PASS** (`adb install -r app-nonRoot-debug.apk` `Success`; mDNS discovered `DESKTOP-IRV97TL`, paired cleanly via PIN, and streamed `Desktop` in `com.limelight.Game` decoding `hevc_nvenc` `1920x1080` via Qualcomm `hevcDLowLat` up to `59.54 fps`)
+  - Audio / Controller / Rumble on phone: **BLOCKED** (`0` host audio endpoints; no physical controller attached yet for `PAD-01`..`PAD-04`)
 
 ## 6. Moonlight Qt (`moonlight-stream/moonlight-qt`)
 - **URL:** `https://github.com/moonlight-stream/moonlight-qt.git`

@@ -4,6 +4,10 @@ All notable NexaDesk changes are recorded here. Entries describe committed, revi
 
 ## [Unreleased]
 
+### Added — 2026-11-28 (Phase 2 Windows 11 -> Android live Gaming LAN stream POC)
+- Removed `Public`-profile `Query User` rules on `sunshine.exe`, set `Wi-Fi` to `Private`, configured `Private` + `LocalSubnet` Sunshine firewall rules, and locked Web UI to localhost (`origin_web_ui_allowed = pc`).
+- Authorized `moto g34 5G` (`Android 15`, SDK `35`) over ADB, installed `app-nonRoot-debug.apk` (`com.limelight.debug`), paired `DESKTOP-IRV97TL`, and verified live `1920x1080` `hevc_nvenc` -> Qualcomm `hevcDLowLat` streaming up to `59.54 fps` (audio `BLOCKED` on `0x80070490` / `0` PC devices; gamepad `BLOCKED` pending controller & driver).
+
 ### Added — 2026-11-28 (Phase 2 unmodified Stage A/B upstream build results)
 - Built unmodified `libsdl-org/SDL` (`b21ee37b`) out-of-tree (`568/568` targets, `SDL3.dll` + `testcontroller.exe`; `ctest` `23/25` non-interactive, `testautomation --filter joystick` `3/3`).
 - Built unmodified `rustdesk/rustdesk-server` (`680b6039` + `libs/hbb_common` `69cea8da`) Release MSVC (`hbbr.exe`, `hbbs.exe`, `rustdesk-utils.exe`).

@@ -44,10 +44,9 @@
 - [x] Unmodified Stage A/B upstream builds executed (`SDL3` `568/568` targets + Joystick `3/3` passed / `ctest` `23/25`; `rustdesk-server` `hbbr.exe`/`hbbs.exe`/`rustdesk-utils.exe` MSVC Release `PASS`; `dollarkillerx/NexaDesk` `clippy` + Release + NativeAOT `NexaDesk.exe` + `cargo test --lib` `544/544` `PASS` while `dotnet test` hit `374` pass / `1` fail / hang abort; `moonlight-android` `app-nonRoot-debug.apk` `17.7 MB` `PASS`).
 - [ ] Deferred-SDK upstream builds (`BLOCKED` for `rustdesk` (`vcpkg`, `Flutter 3.24.5`, `LLVM`), `Sunshine` source (`MSYS2 UCRT64`), and `Moonlight Qt` (`Qt 6.11+`) intentionally deferred).
 - [x] Stage A & Stage B Windows 11 toolchains installed & verified (`VC 14.44.35207` w/ C smoke test, `rustc`/`cargo` `1.100.1`, `cmake 4.4.4`, `ninja 1.13.2`, `.NET 10.0.404`, `Temurin JDK 17.0.21.1`, `Android Studio 2026.2.2.10`, `D:\Android\Sdk` `platforms/android-37.0`, `ndk/29.0.14206865`, `adb 37.0.3`).
-- [x] Prebuilt `Sunshine v2026.914.233613` Windows AMD64 Lite checksum & user-session `https://localhost:47990` smoke verified (no service, no virtual HID driver; temporary process stopped after logging; note two interactive `Public`-profile `Query User` allow rules require Private-only scoping before LAN testing).
+- [x] Prebuilt `Sunshine v2026.914.233613` Windows AMD64 Lite (`Private` + `LocalSubnet` firewall, `origin_web_ui_allowed = pc`, zero services/drivers) + `app-nonRoot-debug.apk` on `moto g34 5G` (Android `15`) live LAN video stream verified (`1920x1080` `hevc_nvenc` -> `hevcDLowLat` up to `59.54 fps`; audio `BLOCKED` on `0` PC output devices).
 - [x] Zero-driver confirmation (`pnputil /enum-drivers`: `14` -> `14`) & gamepad driver research recorded (`ViGEmBus`, `libvirtualhid`, `VIIPER`, `HIDMaestro` — `RESEARCH ONLY — NOT INSTALLED`).
-- [ ] Windows Sunshine + Android Moonlight LAN stream (`BLOCKED`: no Android phone connected, `audio-info` shows `0` audio devices, no gamepad driver installed, and firewall rules require Private-only scoping).
-- [ ] Real controller detection, XInput/HID mapping, rumble, trigger haptics, and phone fallback (`BLOCKED`: no physical controller or Android device attached).
+- [ ] Real controller detection, audio loopback, XInput/HID mapping, rumble, trigger haptics, and phone fallback (`BLOCKED`: no physical controller attached; `0` PC audio output endpoints).
 - [ ] macOS host/client POCs (`NOT RUN — environment unavailable`: no Mac host available).
 
 ## Environment limitations

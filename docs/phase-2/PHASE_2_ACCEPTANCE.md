@@ -15,10 +15,10 @@ Phase 2 must not be marked complete until evidence is attached to every applicab
 - [x] Existing NexaDesk project audited and clean-build outcome recorded (`cargo clippy` `PASS`, Rust Release + NativeAOT `NexaDesk.exe` `PASS`, `cargo test --lib` `544/544` w/ `CARGO_PROFILE_TEST_DEBUG=0`; `dotnet test` `374` pass / `1` fail / hang abort).
 - [ ] RustDesk audited and clean-build outcome recorded (source/license/deps audited; **clean build `BLOCKED`**, `vcpkg`/`Flutter`/`LLVM` deferred).
 - [x] RustDesk Server OSS audited; local POC result recorded (`cargo build --release --all-features` MSVC **PASS**: `hbbr.exe`, `hbbs.exe`, `rustdesk-utils.exe`; runtime relay `NOT RUN`).
-- [ ] Sunshine Windows build/run outcome recorded (prebuilt `v2026.914.233613` Lite SHA-256 + local `localhost:47990` smoke `PASS`; **source build `BLOCKED`** on deferred MSYS2 UCRT64; **LAN stream `BLOCKED`**).
-- [x] Moonlight Android clean-build outcome recorded (`assembleNonRootDebug` **PASS**: `app-nonRoot-debug.apk` `17,710,517` bytes via AGP `9.4.0` + `platforms/android-37.0` + `ndk/29.0.14206865`).
+- [x] Sunshine Windows build/run outcome recorded (prebuilt `v2026.914.233613` Lite SHA-256 + `localhost:47990` smoke + Windows->Android `1080p hevc_nvenc` video stream `PASS`; **source build `BLOCKED`** on deferred MSYS2 UCRT64; audio/gamepad `BLOCKED`).
+- [x] Moonlight Android clean-build outcome recorded (`assembleNonRootDebug` **PASS**: `app-nonRoot-debug.apk` `17,710,517` bytes via AGP `9.4.0` + `platforms/android-37.0` + `ndk/29.0.14206865`; installed & streamed on `moto g34 5G` Android `15`).
 - [ ] Moonlight Qt build outcome recorded where toolchain exists (source audited; **Win `BLOCKED`**, `Qt 6.11` deferred; **Mac `NOT RUN`**).
-- [ ] Windows -> Android gaming LAN stream tested on real devices if available (`BLOCKED` — missing Android phone, audio loopback endpoint, gamepad driver, and Private-scoped firewall rule).
+- [ ] Windows -> Android gaming LAN stream tested on real devices if available (`PARTIAL / PASS for video` — live `1080p hevc_nvenc` -> `moto g34 5G` `hevcDLowLat` up to `59.54 fps` verified; audio `BLOCKED` (`0` PC output devices) and gamepad passthrough `BLOCKED` (no controller/driver)).
 - [ ] Desktop remote-control stream and actual input tested on available devices (`BLOCKED` — missing client device).
 - [ ] macOS rows are tested on real supported macOS or explicitly marked not run/blocked (marked `NOT RUN — environment unavailable` in `ENGINE_POC_MATRIX.md`).
 
