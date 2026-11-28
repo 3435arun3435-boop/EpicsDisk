@@ -12,18 +12,18 @@ Phase 2 must not be marked complete until evidence is attached to every applicab
 - [x] Third-party license and notices inventory updated (`compliance/THIRD_PARTY_LICENSE_AUDIT.md`, `compliance/SBOM/`).
 
 ## Engine POCs
-- [ ] Existing NexaDesk project audited and clean-build outcome recorded (source/license/deps audited; **clean build `BLOCKED`**, missing Rust/MSVC/CMake/.NET 10).
-- [ ] RustDesk audited and clean-build outcome recorded (source/license/deps audited; **clean build `BLOCKED`**, missing Rust/MSVC/vcpkg/Flutter).
-- [ ] RustDesk Server OSS audited; local POC result recorded if run (source/deps audited; **build `BLOCKED`**, missing Rust).
-- [ ] Sunshine Windows build/run outcome recorded (source/driver policy audited; **build `BLOCKED`**, missing MSYS2/CMake; installer requires user approval).
-- [ ] Moonlight Android clean-build outcome recorded (source/Gradle/controller code audited; **build `BLOCKED`**, missing JDK 17 / Android SDK 37 / NDK `29.0.14206865`).
-- [ ] Moonlight Qt build outcome recorded where toolchain exists (source audited; **Win `BLOCKED`**, missing Qt 6.11/MSVC; **Mac `NOT RUN`**).
-- [ ] Windows -> Android gaming LAN stream tested on real devices if available (`BLOCKED` — missing Sunshine approval/install and Android phone).
+- [ ] Existing NexaDesk project audited and clean-build outcome recorded (source/license/deps audited; Stage A Rust/MSVC/CMake/.NET 10 installed; **clean build `NOT RUN`**).
+- [ ] RustDesk audited and clean-build outcome recorded (source/license/deps audited; **clean build `BLOCKED`**, `vcpkg`/`Flutter`/`LLVM` deferred).
+- [ ] RustDesk Server OSS audited; local POC result recorded if run (source/deps audited; Stage A Rust/MSVC installed; **build `NOT RUN`**).
+- [ ] Sunshine Windows build/run outcome recorded (prebuilt `v2026.914.233613` Lite SHA-256 + local `localhost:47990` smoke `PASS`; **source build `BLOCKED`** on deferred MSYS2 UCRT64; **LAN stream `BLOCKED`**).
+- [ ] Moonlight Android clean-build outcome recorded (source/Gradle/controller code audited; Stage B JDK 17 + `platforms/android-37.0` + NDK `29.0.14206865` installed; **APK build `NOT RUN`**).
+- [ ] Moonlight Qt build outcome recorded where toolchain exists (source audited; **Win `BLOCKED`**, `Qt 6.11` deferred; **Mac `NOT RUN`**).
+- [ ] Windows -> Android gaming LAN stream tested on real devices if available (`BLOCKED` — missing Android phone, audio loopback endpoint, gamepad driver, and Private-scoped firewall rule).
 - [ ] Desktop remote-control stream and actual input tested on available devices (`BLOCKED` — missing builds and client device).
 - [ ] macOS rows are tested on real supported macOS or explicitly marked not run/blocked (marked `NOT RUN — environment unavailable` in `ENGINE_POC_MATRIX.md`).
 
 ## Controller and haptics
-- [ ] Windows XInput-compatible detection checked (source-verified SDL3 `SDL_xinputjoystick.c` vs. `SDL_hidapi_xboxone.c`; **hardware test `BLOCKED`**, no controller / no CMake).
+- [ ] Windows XInput-compatible detection checked (source-verified SDL3 `SDL_xinputjoystick.c` vs. `SDL_hidapi_xboxone.c`; CMake/Ninja/MSVC now installed, **hardware test `BLOCKED`**, no controller).
 - [ ] Generic HID mapping checked (**`BLOCKED`** — no hardware controller).
 - [ ] Android USB controller checked (**`BLOCKED`** — no Android device / no controller).
 - [ ] Android Bluetooth controller checked (**`BLOCKED`** — no Android device / no controller).
@@ -32,7 +32,7 @@ Phase 2 must not be marked complete until evidence is attached to every applicab
 - [ ] Physical controller rumble tested end-to-end where supported (**`BLOCKED`**).
 - [ ] Trigger haptics recorded separately (source-verified in SDL3/Moonlight/Sunshine; **hardware test `BLOCKED`**).
 - [ ] Android phone-vibration fallback recorded separately (source-verified in `ControllerHandler.java`; **hardware test `BLOCKED`**).
-- [x] Host-side virtual controller backend and license blockers documented (`Virtual HID Broker` paid/source-available vs. Windows EOL `ViGEmBus`).
+- [x] Host-side virtual controller backend and license blockers documented (`Virtual HID Broker` paid/source-available vs. Windows EOL `ViGEmBus`, plus `Alia5/VIIPER` `v0.9.0` and `hifihedgehog/HIDMaestro` `v2.4.1` research — none installed; `pnputil` diff confirms 0 added drivers).
 
 ## Reporting and Git
 - [x] `ENGINE_COMPATIBILITY_REPORT.md` complete (source/toolchain audit; hardware runtime `BLOCKED`/`NOT RUN`).

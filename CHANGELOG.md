@@ -4,6 +4,11 @@ All notable NexaDesk changes are recorded here. Entries describe committed, revi
 
 ## [Unreleased]
 
+### Added — 2026-11-28 (Phase 2 Stage A/B toolchain verification & Sunshine Lite local smoke)
+- Installed and verified Windows 11 Stage A build toolchains (`VS 2022 Build Tools 17.14.45` / `MSVC 14.44.35207` with C compiler smoke test, `rustc`/`cargo` `1.100.1` MSVC, `CMake 4.4.4`, `Ninja 1.13.2`, `.NET SDK 10.0.404`) and Stage B Android toolchains (`Temurin JDK 17.0.21.1+2`, `Android Studio 2026.2.2.10`, `D:\Android\Sdk` with `platforms/android-37.0`, `ndk/29.0.14206865`, `build-tools/37.0.0`, `platform-tools 37.0.3` / `adb 1.0.41`).
+- Verified `Sunshine v2026.914.233613` (`63d35f70`) Windows AMD64 Lite archive SHA-256 (`233008e46f4c0e501a586cbfd6c4fd4a4c0d414a0b5fc7f13c070eb92ec3824b`), user-session startup (`GTX 1650 NVENC H.264/HEVC`, `0` audio devices, `ViGEmBus` missing), and `https://localhost:47990` Web UI (`HTTP 307`) with zero Windows services and zero added drivers (`pnputil` `14` -> `14`).
+- Added `ViGEmBus`, `libvirtualhid`, `Alia5/VIIPER` (`v0.9.0`), and `hifihedgehog/HIDMaestro` (`v2.4.1`) driver research findings (`RESEARCH ONLY — NOT INSTALLED`) and refreshed Phase 2 preflight/status docs (`phase-2/engine-poc` remains `IN PROGRESS / BLOCKED`).
+
 ### Added — 2026-11-28 (Phase 2 upstream audit & evidence records)
 - Generated Windows 11 preflight record (`artifacts/phase-2/phase2-preflight.txt`, gitignored) and cloned all 7 upstream repositories unmodified into `.phase2-work/upstream/` (gitignored).
 - Added `compliance/THIRD_PARTY_LICENSE_AUDIT.md`, `compliance/SBOM/README.md`, `compliance/SBOM/generate_upstream_sbom.py`, and `compliance/SBOM/upstream-manifests-inventory.json`.

@@ -1,9 +1,9 @@
 # Phase 2 — Controller, XInput, HID & Haptics Test Results
 
 **Date:** 2026-11-28  
-**Hardware status on Windows 11 preflight host:** **No physical Xbox, PlayStation, or generic HID game controllers detected** (`Win32_PnPEntity` scan found only system controllers); **no Android ADB device** (`adb: NOT FOUND`); **no Mac host available** (`NOT RUN — environment unavailable`); **no C++/CMake/Android NDK/Sunshine driver installed**.
+**Hardware & driver status on Windows 11 preflight host:** Stage A (`MSVC 14.44.35207`, `CMake 4.4.4`, `Ninja 1.13.2`) and Stage B (`Temurin JDK 17.0.21.1+2`, `Android Studio 2026.2.2.10`, `D:\Android\Sdk` with `platforms/android-37.0`, `ndk/29.0.14206865`, `adb 37.0.3`) toolchains are now installed, and driver store before/after diff (`pnputil /enum-drivers`: `14` before -> `14` after, `0` changes; `Win32_SystemDriver`: only Windows inbox `mausbip`) confirms **zero virtual HID drivers were installed**. **No physical Xbox, PlayStation, or generic HID game controllers are attached**, **no Android ADB device is connected** (`adb devices -l` empty), and **no Mac host is available** (`NOT RUN — environment unavailable`).
 
-Therefore, **no simulated tests are marked PASS**. All hardware test cases remain `BLOCKED` or `NOT RUN`, while source-level verification of the 4 client/host controller layers is recorded below.
+Therefore, **no simulated tests are marked PASS**. All hardware test cases remain `BLOCKED` or `NOT RUN`, while source-level verification and Windows virtual gamepad driver research (`RESEARCH ONLY — NOT INSTALLED`) are recorded below.
 
 ---
 
@@ -19,26 +19,37 @@ Therefore, **no simulated tests are marked PASS**. All hardware test cases remai
 
 ---
 
-## 2. Hardware test case results (`PAD-01` through `PAD-10`)
+## 2. Host virtual gamepad driver research (`RESEARCH ONLY — NOT INSTALLED`)
+
+| Candidate | Latest observed release / status | License | Driver / signing model | Security boundary & controller support | Integration status |
+|---|---|---|---|---|---|
+| `nefarius/ViGEmBus` | Archived / EOL (`archived=True` since `2023-11-02`) | `BSD-3-Clause` | Windows-only KMDF kernel bus driver | Local Windows kernel IOCTL; `x360` + `ds4` only (dual-motor rumble, no trigger haptics) | Research only — NOT installed (EOL) |
+| `LizardByte/libvirtualhid` (`Virtual HID Broker`) | Active (Sunshine bundled dependency) | LizardByte Source-Available License (paid machine license) | Windows & macOS licensed virtual HID broker | Commercial/source-available gate; `x360`, `xone`, `xseries`, `ds4`, `ds5`, `switch`, `generic`, trigger rumble | Research only — NOT installed (paid gate) |
+| `Alia5/VIIPER` | Active `v0.9.0` (`2026-10-10`, pushed `2026-11-17`) | `GPL-3.0` (server) / `MIT` (client libs) | Windows uses signed `vadimgrn/usbip-win2` (`v0.9.8.1`, `2026-09-27`) kernel USBIP driver | Exposes unauthenticated TCP API (`bus/{busId}/{deviceId}\0`) — must bind `127.0.0.1` only; supports `x360`, `ds4`, `dualsense` (audio/haptics), Switch Pro | Research only — NOT installed; NOT integrated in unmodified `SunshineStream/Sunshine` |
+| `hifihedgehog/HIDMaestro` | Active `v2.4.1` (`2026-11-28`) | `MIT License` with custom Christian preamble (GitHub reports `NOASSERTION`) | Windows x64 UMDF2 user-mode drivers (`hidmaestro.inf`, `hidmaestro_xusb.inf`) self-signed at install with a locally trusted machine root certificate (`wintrust.dll`/`mssign32.dll`, Admin required; ARM64/S-mode falls back to `usbip-win2`) | Requires machine root store trust install step; 344 profiles + HID PID 1.0 force feedback (`DirectInput`, `XInput`, `SDL3`, `WGI/GameInput`) | Research only — NOT installed; NOT integrated in unmodified `SunshineStream/Sunshine` |
+
+---
+
+## 3. Hardware test case results (`PAD-01` through `PAD-10`)
 
 | ID | Platform | Controller | Transport | Detection | Mapping/input | Physical controller rumble | Phone haptics fallback | Status & Blocker |
 |---|---|---|---|---|---|---|---|---|
-| PAD-01 | Android | Xbox-compatible | Bluetooth | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` — missing Android phone, `adb`, JDK 17 / Android SDK / NDK, and Xbox controller |
-| PAD-02 | Android | Xbox-compatible | USB OTG | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` — missing Android phone, USB OTG Xbox controller, and Android build |
-| PAD-03 | Android | Generic HID | USB / Bluetooth | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` — missing Android device and generic HID controller |
-| PAD-04 | Android | DualShock / DualSense | Bluetooth / USB | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` — missing Android device and PlayStation controller |
+| PAD-01 | Android | Xbox-compatible | Bluetooth | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` — Stage B SDK/NDK installed, but missing Android phone, Moonlight APK build, Xbox controller, and host driver (`Sunshine` `v2026.914.233613` smoke logged `ViGEmBus` missing) |
+| PAD-02 | Android | Xbox-compatible | USB OTG | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` — missing Android phone, Moonlight APK build, USB OTG Xbox controller, and host driver |
+| PAD-03 | Android | Generic HID | USB / Bluetooth | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` — missing Android device, generic HID controller, and host driver |
+| PAD-04 | Android | DualShock / DualSense | Bluetooth / USB | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` — missing Android device, PlayStation controller, and host driver |
 | PAD-05 | macOS | Xbox-compatible | Bluetooth / USB | `NOT RUN` | `NOT RUN` | `NOT RUN` | N/A | `NOT RUN — environment unavailable` (no macOS machine or controller) |
 | PAD-06 | macOS | DualShock / DualSense | Bluetooth / USB | `NOT RUN` | `NOT RUN` | `NOT RUN` | N/A | `NOT RUN — environment unavailable` (no macOS machine or controller) |
-| PAD-07 | Windows | Xbox-compatible | USB | `BLOCKED` | `BLOCKED` | `BLOCKED` | N/A | `BLOCKED` — no controller connected; `cmake`/MSVC missing for SDL3 probe; no Sunshine host driver approved |
-| PAD-08 | Windows | Xbox-compatible | Bluetooth | `BLOCKED` | `BLOCKED` | `BLOCKED` | N/A | `BLOCKED` — no controller connected; `cmake`/MSVC missing for SDL3 probe; no Sunshine host driver approved |
+| PAD-07 | Windows | Xbox-compatible | USB | `BLOCKED` | `BLOCKED` | `BLOCKED` | N/A | `BLOCKED` — CMake/Ninja/MSVC now installed, but no controller connected and no Sunshine host driver approved (`RESEARCH ONLY`) |
+| PAD-08 | Windows | Xbox-compatible | Bluetooth | `BLOCKED` | `BLOCKED` | `BLOCKED` | N/A | `BLOCKED` — CMake/Ninja/MSVC now installed, but no controller connected and no Sunshine host driver approved |
 | PAD-09 | Windows / macOS | Generic HID | USB / Bluetooth | `BLOCKED` | `BLOCKED` | `BLOCKED` | N/A | `BLOCKED` (Windows) / `NOT RUN` (macOS) |
 | PAD-10 | Android / macOS | Disconnect while active | All | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` — pending live streaming session and physical controller |
 
 ---
 
-## 3. Required next actions for real hardware acceptance
+## 4. Required next actions for real hardware acceptance
 
 1. Connect a physical Xbox (USB + Bluetooth) controller and Android test phone to the Windows 11 machine.
-2. Decide policy for Sunshine Windows virtual gamepad testing: test explicitly with user-approved `ViGEmBus` (acknowledging EOL status and `x360`/`ds4` limits) or research/build an open-source non-EOL alternative before recommending installation to users.
-3. Build or run an SDL3 Windows controller probe binary (`SDL_GetGamepadProperties()`, `SDL_RumbleGamepad()`, `SDL_RumbleGamepadTriggers()`) against the connected controller over both USB and Bluetooth.
-4. Build and install unmodified `moonlight-android` on the Android phone and execute `PAD-01`..`PAD-04` and `PAD-10` against a live Sunshine Windows host session.
+2. Decide policy and license review for Windows virtual gamepad testing (`VIIPER` vs. `HIDMaestro` vs. `ViGEmBus` vs. `libvirtualhid`) — none is approved or installed yet.
+3. Build and run an SDL3 Windows controller probe binary (`SDL_GetGamepadProperties()`, `SDL_RumbleGamepad()`, `SDL_RumbleGamepadTriggers()`) against the connected controller over both USB and Bluetooth.
+4. Build and install unmodified `moonlight-android` (`./gradlew assembleNonRootDebug`) on the Android phone and execute `PAD-01`..`PAD-04` and `PAD-10` against a live Sunshine Windows host session (with firewall scoped to `Private`).

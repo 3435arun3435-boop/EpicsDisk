@@ -2,7 +2,7 @@
 
 **Project:** NexaDesk (working title; active GitHub development remote: `https://github.com/3435arun3435-boop/EpicsDisk.git`; planned public product slug: `nexadesk-personal-control`)  
 **Current phase:** Phase 2 — Open-Source Engine Audit & Proof of Concept (`phase-2/engine-poc` branch; Phase 1 closed on `main`)  
-**Status:** Phase 2 preflight, 7 unmodified upstream clones, source/controller/license audits, and manifest SBOM complete; source builds, LAN streaming POCs, and physical controller tests `BLOCKED` / `NOT RUN` pending local toolchains, hardware, and driver approval  
+**Status:** Stage A (`MSVC`, `Rust`, `CMake`, `Ninja`, `.NET 10`) & Stage B (`Temurin JDK 17`, `Android Studio`, `D:\Android\Sdk` API `37.0` + `NDK 29.0.14206865`), Sunshine `v2026.914.233613` Lite local-only smoke, driver/service audit, and gamepad driver research complete; unmodified source builds, LAN streaming POCs, and physical controller tests remain `NOT RUN` / `BLOCKED`  
 **Last updated:** 2026-11-28
 
 ## Completed in Phase 1
@@ -41,14 +41,17 @@
 - [x] Cloned all 7 upstream repositories unmodified into `.phase2-work/upstream/` (gitignored) and recorded tested SHAs in `UPSTREAMS.md`.
 - [x] Completed source-level compatibility, controller/haptics, and third-party license/manifest SBOM audits (`docs/phase-2/ENGINE_COMPATIBILITY_REPORT.md`, `CONTROLLER_HAPTICS_TEST_RESULTS.md`, `compliance/THIRD_PARTY_LICENSE_AUDIT.md`, `compliance/SBOM/upstream-manifests-inventory.json`).
 - [x] Created provisional `ENGINE_SELECTION_DECISION.md` and `docs/decisions/ADR-0003-engine-selection.md` (not finalized pending real builds/tests).
-- [ ] Unmodified upstream builds (`BLOCKED`: missing Rust/Cargo, MSVC VS Build Tools, CMake/Ninja, `.NET 10`, `vcpkg`, `Flutter`, `Qt 6.11+`, JDK 17 / Android SDK / NDK).
-- [ ] Windows Sunshine install + Android Moonlight LAN stream (`BLOCKED`: requires user approval for Sunshine service/firewall/virtual-gamepad policy and physical Android phone).
+- [ ] Unmodified upstream builds (`NOT RUN` for `dollarkillerx/NexaDesk`, `rustdesk-server`, `moonlight-android`, and `SDL3` now that Stage A/B toolchains are installed; `BLOCKED` for `rustdesk` (`vcpkg`, `Flutter 3.24.5`, `LLVM`), `Sunshine` source (`MSYS2 UCRT64`), and `Moonlight Qt` (`Qt 6.11+`) intentionally deferred).
+- [x] Stage A & Stage B Windows 11 toolchains installed & verified (`VC 14.44.35207` w/ C smoke test, `rustc`/`cargo` `1.100.1`, `cmake 4.4.4`, `ninja 1.13.2`, `.NET 10.0.404`, `Temurin JDK 17.0.21.1`, `Android Studio 2026.2.2.10`, `D:\Android\Sdk` `platforms/android-37.0`, `ndk/29.0.14206865`, `adb 37.0.3`).
+- [x] Prebuilt `Sunshine v2026.914.233613` Windows AMD64 Lite checksum & user-session `https://localhost:47990` smoke verified (no service, no virtual HID driver; temporary process stopped after logging; note two interactive `Public`-profile `Query User` allow rules require Private-only scoping before LAN testing).
+- [x] Zero-driver confirmation (`pnputil /enum-drivers`: `14` -> `14`) & gamepad driver research recorded (`ViGEmBus`, `libvirtualhid`, `VIIPER`, `HIDMaestro` — `RESEARCH ONLY — NOT INSTALLED`).
+- [ ] Windows Sunshine + Android Moonlight LAN stream (`BLOCKED`: no Android phone connected, `audio-info` shows `0` audio devices, no gamepad driver installed, and firewall rules require Private-only scoping).
 - [ ] Real controller detection, XInput/HID mapping, rumble, trigger haptics, and phone fallback (`BLOCKED`: no physical controller or Android device attached).
 - [ ] macOS host/client POCs (`NOT RUN — environment unavailable`: no Mac host available).
 
 ## Environment limitations
 
-Phase 1 and Phase 2 audits were executed on Windows 11 Pro (`Build 22621`, `git version 2.55.0.windows.5`, `Python 3.12.10`, `Node.js v24.20.0`, `Java 1.8.0_251`). GitHub CLI (`gh`), Rust (`rustc`/`cargo`), MSVC Build Tools (`vswhere`), `cmake`, `ninja`, `dotnet`, `vcpkg`, `flutter`, `qmake`, `adb`/Android Studio/SDK/NDK, macOS/Xcode, and physical game controllers are not present in this environment. Native compilation, Android/macOS runtime APIs, and physical controller vibration remain unverified until missing toolchains and hardware are supplied.
+Windows 11 Pro (`Build 22621`, `git version 2.55.0.windows.5`, `Python 3.12.10`, `Node.js v24.20.0`, Oracle `Java 1.8.0_251` fallback) now has Stage A (`rustc 1.100.1`, `cargo 1.100.1`, VS 2022 `17.14.45` / `MSVC 14.44.35207`, `cmake 4.4.4`, `ninja 1.13.2`, `.NET 10.0.404`) and Stage B (`Temurin JDK 17.0.21.1+2`, `Android Studio 2026.2.2.10`, `D:\Android\Sdk` `platforms/android-37.0` + `ndk/29.0.14206865` + `adb 37.0.3`) installed. GitHub CLI (`gh`), deferred SDKs (`vcpkg`, `flutter`, `LLVM`, `MSYS2`, `qmake`), virtual HID drivers, macOS/Xcode, Android phone hardware, and physical game controllers remain absent. Native compilation tests, Android/macOS runtime POCs, and physical controller vibration remain unverified until built and executed on real hardware.
 
 ## Phase 2 completion gate
 

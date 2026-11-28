@@ -3,7 +3,7 @@
 **Date:** 2026-11-28  
 **Branch:** `phase-2/engine-poc` (branched from closed Phase 1 `main` @ `6af6d4e`)  
 **Remote:** `https://github.com/3435arun3435-boop/EpicsDisk.git` (`origin`)  
-**Phase 2 status:** **IN PROGRESS / BLOCKED** — Phase 1 closeout, Windows preflight, all 7 unmodified upstream clones, source-level architecture/controller/license audits, and manifest SBOM generation are **complete**. Unmodified compilation, LAN streaming POCs, and physical controller/rumble tests remain **`BLOCKED` / `NOT RUN`** due to absent local build toolchains, absent Android/macOS/controller hardware, and unapproved installer/driver steps. **Phase 3 has not started.**
+**Phase 2 status:** **IN PROGRESS / BLOCKED** — Stage A (`MSVC 14.44.35207`, `rustc`/`cargo` `1.100.1`, `CMake 4.4.4`, `Ninja 1.13.2`, `.NET 10.0.404`), Stage B (`Temurin JDK 17.0.21.1`, `Android Studio 2026.2.2.10`, `D:\Android\Sdk` with `platforms/android-37.0` + `ndk/29.0.14206865` + `adb 37.0.3`), prebuilt `Sunshine v2026.914.233613` AMD64 Lite local-only smoke verification, driver/service audit, and gamepad driver research are **complete**. Full unmodified source builds, real LAN streaming POCs, and physical controller/rumble tests remain **`NOT RUN` / `BLOCKED`** pending build execution, Android/controller hardware, deferred SDKs, and driver policy approval. **Phase 3 has not started.**
 
 ---
 
@@ -16,13 +16,25 @@
 
 ---
 
-## 2. Windows 11 Preflight Summary (`artifacts/phase-2/phase2-preflight.txt`)
+## 2. Windows 11 Toolchain, Sunshine Lite Smoke & Environment Verification (`2026-11-28`)
 
-Executed `scripts/phase2_preflight.ps1` (read-only; zero tools or drivers installed):
-- **OS:** Microsoft Windows 11 Pro (`10.0.22621`, Build `22621`, 64-bit)
-- **Hardware:** Intel Core i7-4790S @ 3.20 GHz, 15.8 GB RAM, NVIDIA GeForce GTX 1650 (Driver `32.0.16.2140`), Intel HD Graphics 4600 (Driver `20.19.15.4531`)
-- **Present:** `git 2.55.0.windows.5`, `Python 3.12.10`, `Node.js v24.20.0`, `npm 11.19.0`, `Java 1.8.0_251`
-- **Missing:** `gh`, `rustc`/`cargo`, `cmake`, `ninja`, `dotnet`, `vswhere`/VS C++ Build Tools, `vcpkg`, `flutter`, `qmake` (Qt), `adb`/Android SDK/NDK, macOS/Xcode, and physical game controllers.
+Executed the staged Windows 11 installation & verification runbook cleanly (`C:` `17.01 GB` free, `D:` `13.28 GB` free after Stage B; transcripts retained in gitignored `.phase2-work/logs/`, latest preflight in `artifacts/phase-2/phase2-preflight.txt`):
+
+| Item | Status | Observed Evidence |
+|---|---|---|
+| Stage A — VS/MSVC | `PASS` | Visual Studio 2022 Build Tools `17.14.45` (`VC\Tools\MSVC\14.44.35207`, Win11 SDK `10.0.26100`); MSVC `cl /nologo` compiled and ran `probe.c` -> `probe.exe` in VS 2022 Dev PowerShell |
+| Stage A — Rust MSVC | `PASS` | `stable-x86_64-pc-windows-msvc`, `rustc 1.100.1 (2026-11-25)`, `cargo 1.100.1`, `rustfmt`, `clippy` |
+| Stage A — CMake + Ninja | `PASS` | `cmake version 4.4.4`, `ninja 1.13.2` |
+| Stage A — .NET 10 | `PASS` | `.NET SDK 10.0.404` |
+| Stage B — JDK 17 | `PASS` | Eclipse Temurin `17.0.21.1+2` (`JAVA_HOME=C:\Program Files\Eclipse Adoptium\jdk-17.0.21.10002-hotspot`); Oracle Java 8 preserved intact on fallback `PATH` |
+| Stage B — Android API 37 + NDK | `PASS` | Android Studio `2026.2.2.10` + `D:\Android\Sdk` (`platforms/android-37.0` `ApiLevel=37.0` rev `2`, `ndk/29.0.14206865`, `build-tools/37.0.0`, `platform-tools 37.0.3` / `adb 1.0.41`, `cmdline-tools/latest 23.0.0`); User `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `ANDROID_NDK_HOME`, `PATH` configured. Note: API 37 installs under `platforms/android-37.0` rather than `platforms/android-37`; Android Studio GUI first-run Gradle JDK setting has not been opened interactively yet. |
+| Sunshine checksum | `PASS` | Official `v2026.914.233613` `Sunshine-Windows-AMD64-lite.zip` (`38,060,196` bytes) matched release SHA-256 `233008e46f4c0e501a586cbfd6c4fd4a4c0d414a0b5fc7f13c070eb92ec3824b` (`commit: 63d35f702ee9e362e43263742981836ec0710384`, distinct from `738edb64` pinned source checkout) |
+| Sunshine local process + Web UI | `PASS` | Launched as current user (`D:\NexaDesk\Tools\Sunshine\2026.914.233613\Sunshine\sunshine.exe`), zero services installed; `dxgi-info` detected `NVIDIA GeForce GTX 1650`, `h264_nvenc` + `hevc_nvenc` probed OK, `https://127.0.0.1:47990/` returned `HTTP 307` (`audio-info`: `0` audio devices; `ViGEmBus` missing). Temporary process stopped cleanly after logging so unconfigured `0.0.0.0:47990` setup page was not left exposed. |
+| Sunshine LAN stream | `BLOCKED` | No Android client attached; `0` audio loopback devices found; two Windows Defender Firewall `Query User` `Allow` rules (`Profile: Public`) appeared via interactive prompt during smoke launch — must be removed/restricted to `Private` before LAN testing |
+| Gamepad driver | `RESEARCH ONLY — NOT INSTALLED` | `pnputil /enum-drivers` (`14` before -> `14` after, `0` changes) and `Win32_SystemDriver` confirm zero added drivers. Researched `ViGEmBus` (EOL), `libvirtualhid` (paid), `Alia5/VIIPER` (`v0.9.0`, `GPL-3.0`/`MIT`, `usbip-win2`, localhost-only TCP), `hifihedgehog/HIDMaestro` (`v2.4.1`, `MIT` w/ custom preamble, UMDF2 local-CA cert); neither `VIIPER` nor `HIDMaestro` is integrated in upstream Sunshine. |
+| Physical controller / Android phone tests | `NOT RUN — hardware availability dependent` | `adb devices -l` empty; zero physical controllers attached |
+
+**Remaining deferred SDKs (per runbook scope):** `gh`, `vcpkg`, `Flutter 3.24.5`, `LLVM/libclang`, `MSYS2 UCRT64`, `Qt 6.11+` (`qmake`), CUDA, macOS/Xcode, and any virtual HID driver. Note: toolchain verification does **not** constitute Phase 2 completion; unmodified source builds and real LAN/controller hardware tests remain open.
 
 ---
 
@@ -57,8 +69,8 @@ All 7 repositories were cloned unmodified (`--depth 1`) into gitignored `.phase2
 
 ## 5. Exact Remaining Blockers & Next Actions to Close Phase 2
 
-1. **Install required local toolchains (user-approved):** Rust (`rustup` MSVC), VS 2022/2026 C++ Build Tools + CMake/Ninja, `.NET 10 SDK` (for `dollarkillerx/NexaDesk`), `vcpkg` + `Flutter 3.24.5` (for `rustdesk`), JDK `17` + Android Studio/SDK `37`/NDK `29.0.14206865` (for `moonlight-android`), and optionally Qt `6.11+` MSVC / MSYS2 `UCRT64`.
-2. **Approve & install/run Sunshine on Windows 11** and decide virtual gamepad driver policy (`ViGEmBus` EOL test vs. paid `Virtual HID Broker` vs. alternative).
+1. **Run unmodified Phase 2 source builds now enabled by Stage A/B:** `dollarkillerx/NexaDesk` (`cargo` + `.NET 10`), `rustdesk-server` (`cargo`), `moonlight-android` (`git submodule update --init --recursive` + `./gradlew assembleNonRootDebug`, verifying AGP `9.4.0` against `platforms/android-37.0`), and `SDL3` controller probe (`cmake` + `ninja` + `MSVC`), plus install deferred `vcpkg`/`Flutter`/`MSYS2 UCRT64`/`Qt 6.11+` if RustDesk, Sunshine source, or Moonlight Qt builds are required.
+2. **Tighten Windows Defender Firewall rules & decide gamepad driver policy:** Remove/restrict the `Public`-profile `Query User` `Allow` rules on `D:\NexaDesk\Tools\Sunshine\2026.914.233613\Sunshine\sunshine.exe` to `Private` only, verify audio loopback endpoint availability on Windows, and select/review the virtual gamepad strategy (`VIIPER` vs. `HIDMaestro` vs. `ViGEmBus` vs. `libvirtualhid`).
 3. **Connect physical test devices:** Android phone (ADB debugging enabled) and physical Xbox (USB + Bluetooth) / PlayStation / generic HID controllers; run `PAD-01`..`PAD-04`, `PAD-07`..`PAD-10`, and Windows -> Android Gaming + Desktop LAN stream tests.
 4. **macOS hardware access (or formal exclusion):** Run Mac POCs on a real Apple Silicon/Intel Mac (`macOS 15.0+` for Sunshine DMG, `Xcode 15+` for Moonlight Qt) or formally defer macOS host/client validation with documented limitation.
 5. Finalize [ADR-0003-engine-selection.md](../decisions/ADR-0003-engine-selection.md) and close [PHASE_2_ACCEPTANCE.md](PHASE_2_ACCEPTANCE.md) **before** starting Phase 3.
