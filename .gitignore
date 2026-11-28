@@ -1,0 +1,44 @@
+# Rust
+/target/
+**/target/
+
+# Node / frontend
+node_modules/
+dist/
+.vite/
+.turbo/
+
+# Tauri / build outputs
+src-tauri/target/
+*.app
+*.dmg
+*.msi
+*.exe
+*.apk
+*.aab
+
+# Android / Gradle
+.gradle/
+**/build/
+local.properties
+
+# IDE / OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Secrets / local configuration
+.env
+.env.*
+!.env.example
+*.pem
+*.p12
+*.pfx
+*.key
+secrets/
+
+# Test artifacts
+coverage/
+reports/
+*.log

@@ -1,0 +1,48 @@
+name: Phase task
+about: Track a scoped implementation or research task in a specific NexaDesk phase.
+title: "[Phase N] "
+labels: ["phase-task"]
+body:
+  - type: dropdown
+    id: phase
+    attributes:
+      label: Phase
+      options:
+        - "1 — Foundation & repository governance"
+        - "2 — Upstream engine proof-of-concepts"
+        - "3 — Host integration"
+        - "4 — Client applications & adaptive UI"
+        - "5 — Controller & gaming experience"
+        - "6 — Unified connectivity & advanced features"
+        - "7 — Hardening, packaging & release"
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected outcome
+      description: Describe the observable result, not just the activity.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Acceptance criteria
+      description: List reproducible checks and required evidence.
+    validations:
+      required: true
+  - type: textarea
+    id: platform
+    attributes:
+      label: Platform / hardware
+      description: Include OS, versions, controller model and connection type where relevant.
+    validations:
+      required: false
+  - type: checkboxes
+    id: safeguards
+    attributes:
+      label: Project requirements
+      options:
+        - label: I checked upstream license and source provenance implications.
+        - label: This change does not bypass OS security or add hidden remote access.
+        - label: Tests and DEVELOPMENT_STATUS.md will be updated.
