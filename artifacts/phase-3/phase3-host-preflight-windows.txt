@@ -1,0 +1,22 @@
+﻿=== NexaDesk Phase 3 Windows Host Preflight (READ ONLY) ===
+Date: 2026-11-28T18:20:50.2173701+05:30
+Computer: [REDACTED]
+OS: Microsoft Windows 11 Pro | Version: 10.0.22621 | Build: 22621
+OS Architecture: 64-bit
+CPU: Intel(R) Core(TM) i7-4790S CPU @ 3.20GHz
+GPU: NVIDIA GeForce GTX 1650 | Driver: 32.0.16.2140
+GPU: Intel(R) HD Graphics 4600 | Driver: 20.19.15.4531
+git: C:\Program Files\Git\cmd\git.exe
+gh: NOT FOUND
+rustc: NOT FOUND
+cargo: NOT FOUND
+node: C:\Program Files\nodejs\node.exe
+npm: C:\Program Files\nodejs\npm.ps1
+cmake: NOT FOUND
+ninja: NOT FOUND
+ffmpeg: NOT FOUND
+Git branch: phase-3/gate-and-contracts
+Git latest commit: bf901e2 docs(phase-2): confirm origin push status in Phase 2 acceptance and report
+GitHub CLI authentication not available.
+NOTE: This is an environment inventory only. It does not prove host engine compatibility.
+

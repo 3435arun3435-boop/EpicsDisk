@@ -4,6 +4,12 @@ All notable NexaDesk changes are recorded here. Entries describe committed, revi
 
 ## [Unreleased]
 
+### Added — 2026-11-28 (Phase 3 gate check & static host contracts)
+- Checked mandatory Phase 1/2 entry gate for Phase 3 and stopped native engine integration cleanly because Phase 2 remains `IN PROGRESS / BLOCKED`.
+- Staged static Phase 3 specifications, host capability JSON schema (`docs/phase-3/PHASE_3_HOST_CAPABILITY_SCHEMA.json`), permission matrix, lifecycle/IPC contract, host platform READMEs (`platform/windows/host/README.md`, `platform/macos/host/README.md`), and read-only preflight scripts (`scripts/phase3_host_preflight.ps1`, `scripts/phase3_host_preflight.sh`).
+- Executed `scripts/phase3_host_preflight.ps1` and archived sanitized output in `artifacts/phase-3/phase3-host-preflight-windows.txt`.
+- Added `docs/phase-3/PHASE_3_GATE_REPORT.md`, `HOST_PERMISSION_TEST_RESULTS.md`, `HOST_SESSION_TEST_RESULTS.md`, and `PHASE_3_REPORT.md`; updated `HOST_ENGINE_COMPATIBILITY.md`, `PHASE_3_ACCEPTANCE.md`, `README.md`, and `DEVELOPMENT_STATUS.md`.
+
 ### Added — 2026-11-28 (Phase 2 upstream audit & evidence records)
 - Generated Windows 11 preflight record (`artifacts/phase-2/phase2-preflight.txt`, gitignored) and cloned all 7 upstream repositories unmodified into `.phase2-work/upstream/` (gitignored).
 - Added `compliance/THIRD_PARTY_LICENSE_AUDIT.md`, `compliance/SBOM/README.md`, `compliance/SBOM/generate_upstream_sbom.py`, and `compliance/SBOM/upstream-manifests-inventory.json`.

@@ -9,7 +9,7 @@ NexaDesk unifies two specialist engines behind one adaptive experience:
 
 The product targets Windows 11 and macOS as host platforms, with Android and macOS clients. The UI detects device capabilities and proposes the right experience: Gaming-first on Android phones and Desktop-first on MacBooks, while always allowing a manual mode switch.
 
-> **Current status:** Phase 1 — repository foundation, architecture baseline, upstream/license verification (`2026-11-28`), and controller/haptics specification completed locally; GitHub publication to `nexadesk-personal-control` is pending GitHub CLI (`gh`) setup. No streaming engine is claimed to be integrated yet.
+> **Current status:** Phase 1 is closed (`main` pushed to `https://github.com/3435arun3435-boop/EpicsDisk.git`). Phase 2 is **`IN PROGRESS / BLOCKED`** (7 upstream repos cloned/audited; unmodified builds and hardware controller tests pending local toolchains/devices). Phase 3 native host integration is **stopped at the mandatory Phase 2 entry gate**, with static host contracts and preflight staged on `phase-3/gate-and-contracts`. No streaming engine is integrated yet.
 >
 > **Naming note:** An unrelated public repository already uses the exact name “NexaDesk” for a remote-desktop product. The app name remains a working title; use the distinct GitHub slug `nexadesk-personal-control` unless the owner chooses another name.
 
@@ -39,7 +39,7 @@ The product targets Windows 11 and macOS as host platforms, with Android and mac
 6. **Unified connectivity & advanced features** — session routing, device registry, secure remote access, file/clipboard, monitors and system actions.
 7. **Hardening, packaging & release** — performance/security/license testing, installers, documentation and reproducible releases.
 
-See [docs/ROADMAP.md](docs/ROADMAP.md), [docs/phase-1/PHASE_1_EXECUTION_PLAN.md](docs/phase-1/PHASE_1_EXECUTION_PLAN.md), [docs/phase-1/PHASE_1_REPORT.md](docs/phase-1/PHASE_1_REPORT.md), and the individual `docs/phase-2/` through `docs/phase-7/` plans.
+See [docs/ROADMAP.md](docs/ROADMAP.md), [docs/phase-1/PHASE_1_REPORT.md](docs/phase-1/PHASE_1_REPORT.md), [docs/phase-2/PHASE_2_REPORT.md](docs/phase-2/PHASE_2_REPORT.md), [docs/phase-3/PHASE_3_GATE_REPORT.md](docs/phase-3/PHASE_3_GATE_REPORT.md), and the individual `docs/phase-2/` through `docs/phase-7/` plans.
 
 ## Repository layout
 

@@ -1,8 +1,8 @@
 # Development Status
 
 **Project:** NexaDesk (working title; active GitHub development remote: `https://github.com/3435arun3435-boop/EpicsDisk.git`; planned public product slug: `nexadesk-personal-control`)  
-**Current phase:** Phase 2 — Open-Source Engine Audit & Proof of Concept (`phase-2/engine-poc` branch; Phase 1 closed on `main`)  
-**Status:** Phase 2 preflight, 7 unmodified upstream clones, source/controller/license audits, and manifest SBOM complete; source builds, LAN streaming POCs, and physical controller tests `BLOCKED` / `NOT RUN` pending local toolchains, hardware, and driver approval  
+**Current phase:** Phase 2 (`IN PROGRESS / BLOCKED`); Phase 3 (`STOPPED AT ENTRY GATE — awaiting Phase 2 pass`)  
+**Status:** Phase 1 closed (`main`); Phase 2 source/license/SBOM audit complete (`phase-2/engine-poc`) with builds/hardware blocked; Phase 3 native host integration stopped at the Phase 2 gate (`phase-3/gate-and-contracts` stages static specs and read-only preflight only)  
 **Last updated:** 2026-11-28
 
 ## Completed in Phase 1
@@ -46,10 +46,19 @@
 - [ ] Real controller detection, XInput/HID mapping, rumble, trigger haptics, and phone fallback (`BLOCKED`: no physical controller or Android device attached).
 - [ ] macOS host/client POCs (`NOT RUN — environment unavailable`: no Mac host available).
 
+## Phase 3 entry-gate & static contract status (`2026-11-28`)
+
+- [x] Audited Phase 1 and Phase 2 reports and confirmed Phase 2 has **not** passed (`BLOCKED` at Section 0 gate).
+- [x] Stopped native Windows/macOS host engine integration cleanly before creating `crates/host-manager`, adapters, drivers, or services.
+- [x] Staged Phase 3 static host specifications, capability JSON schema, permission matrix, lifecycle/IPC contract, and preflight scripts (`docs/phase-3/*`, `platform/*/host/README.md`, `scripts/phase3_host_preflight.*`).
+- [x] Executed read-only Windows host preflight (`artifacts/phase-3/phase3-host-preflight-windows.txt`).
+- [x] Recorded `docs/phase-3/PHASE_3_GATE_REPORT.md`, `HOST_ENGINE_COMPATIBILITY.md`, `HOST_PERMISSION_TEST_RESULTS.md`, `HOST_SESSION_TEST_RESULTS.md`, `PHASE_3_ACCEPTANCE.md`, and `PHASE_3_REPORT.md`.
+- [ ] Phase 3 native Windows 11 & macOS host implementation (`BLOCKED` — awaiting Phase 2 unmodified builds, LAN stream tests, controller hardware acceptance, and finalized `ADR-0003` engine selection).
+
 ## Environment limitations
 
-Phase 1 and Phase 2 audits were executed on Windows 11 Pro (`Build 22621`, `git version 2.55.0.windows.5`, `Python 3.12.10`, `Node.js v24.20.0`, `Java 1.8.0_251`). GitHub CLI (`gh`), Rust (`rustc`/`cargo`), MSVC Build Tools (`vswhere`), `cmake`, `ninja`, `dotnet`, `vcpkg`, `flutter`, `qmake`, `adb`/Android Studio/SDK/NDK, macOS/Xcode, and physical game controllers are not present in this environment. Native compilation, Android/macOS runtime APIs, and physical controller vibration remain unverified until missing toolchains and hardware are supplied.
+Phase 1, Phase 2, and Phase 3 preflight checks were executed on Windows 11 Pro (`Build 22621`, `git version 2.55.0.windows.5`, `Python 3.12.10`, `Node.js v24.20.0`, `Java 1.8.0_251`). GitHub CLI (`gh`), Rust (`rustc`/`cargo`), MSVC Build Tools (`vswhere`), `cmake`, `ninja`, `dotnet`, `vcpkg`, `flutter`, `qmake`, `ffmpeg`, `adb`/Android Studio/SDK/NDK, macOS/Xcode, and physical game controllers are not present in this environment. Native compilation, Android/macOS runtime APIs, Windows/macOS host sessions, and physical controller vibration remain unverified until missing toolchains and hardware are supplied.
 
-## Phase 2 completion gate
+## Phase 2 / Phase 3 gate
 
-Phase 2 remains **IN PROGRESS / BLOCKED** until missing toolchains, user-approved host installers/driver policy, Android/controller hardware (and Mac access if targeted) are available to turn `BLOCKED` / `NOT RUN` rows in `docs/phase-2/ENGINE_POC_MATRIX.md` and `docs/phase-2/CONTROLLER_HAPTICS_TEST_RESULTS.md` into verified real-hardware evidence. **Phase 3 must not start automatically.**
+Phase 2 remains **IN PROGRESS / BLOCKED** and Phase 3 remains **STOPPED AT ENTRY GATE** until missing toolchains, user-approved host installers/driver policy, Android/controller hardware (and Mac access if targeted) turn `BLOCKED` / `NOT RUN` rows in `docs/phase-2/ENGINE_POC_MATRIX.md` and `docs/phase-2/CONTROLLER_HAPTICS_TEST_RESULTS.md` into verified evidence and finalize `ADR-0003`. **Phase 3 native integration and Phase 4 must not start automatically.**
