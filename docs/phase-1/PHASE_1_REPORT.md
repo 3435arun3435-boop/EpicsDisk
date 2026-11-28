@@ -1,7 +1,7 @@
 # NexaDesk Phase 1 — Audit & Completion Report
 
 **Date:** 2026-11-28  
-**Repository root audited:** `NexaDesk` (`d:\NexaDesk-\NexaDesk-Phase1-STARTER-KIT\NexaDesk`)  
+**Repository root audited:** `NexaDesk` (repository subfolder inside the extracted `NexaDesk-Phase1-STARTER-KIT` folder)  
 **Workspace note:** The IDE workspace opened was the parent folder `NexaDesk-Phase1-STARTER-KIT`, which contains the `NexaDesk` Git repository root. All repository checks and edits were performed inside `NexaDesk`.  
 **Phase status:** Local Phase 1 audit, documentation alignment, upstream verification, and controller/haptics specification updates are **complete**. GitHub publication to `nexadesk-personal-control` is **blocked** pending GitHub CLI (`gh`) installation and interactive user authentication. Phase 2 has **not** started.
 
@@ -98,10 +98,12 @@ Baseline local commits preserved intact on `main`:
 - `fc0db78` — `docs(phase-1): record upstream comparison and controller haptics plan` (modifies `scripts/publish_to_github.ps1`)
 - `190d029` — `docs(phase-1): add Windows setup guide and Antigravity task`
 
+- `be3598e` — `docs(phase-1): complete governance audit, upstream verification, and report`
+
 Local Git checks confirmed:
 - Branch: `main` (no remotes configured; no commits rewritten, reset, or rebased).
 - Secret/PII scan across tracked files: 0 credential, token, private-key, or `.env` findings.
-- Final Phase 1 audit commit ID created on `main` is reported in the Phase 1 completion output after committing this file.
+- Any post-audit sanitization commit ID is reported in the Phase 1 completion output.
 
 ---
 
@@ -113,7 +115,7 @@ Local Git checks confirmed:
   1. Install GitHub CLI: `winget install --id GitHub.cli -e --source winget`
   2. Close and reopen PowerShell / Google Antigravity so `gh` is on `PATH`.
   3. Run `gh auth login` (choose `GitHub.com`, `HTTPS`, and interactive browser login; never paste tokens in chat).
-  4. From `d:\NexaDesk-\NexaDesk-Phase1-STARTER-KIT\NexaDesk`, verify `gh auth status`, then run `.\scripts\publish_to_github.ps1`.
+  4. From the `NexaDesk` repository root, verify `gh auth status`, then run `.\scripts\publish_to_github.ps1`.
   5. Verify with `git remote -v` and `gh repo view --web`.
 
 ---
