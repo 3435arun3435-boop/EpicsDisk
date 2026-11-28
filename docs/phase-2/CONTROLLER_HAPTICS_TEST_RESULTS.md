@@ -1,9 +1,9 @@
 # Phase 2 — Controller, XInput, HID & Haptics Test Results
 
 **Date:** 2026-11-28  
-**Hardware & driver status on Windows 11 preflight host:** Stage A (`MSVC 14.44.35207`, `CMake 4.4.4`, `Ninja 1.13.2`) and Stage B (`Temurin JDK 17.0.21.1+2`, `Android Studio 2026.2.2.10`, `D:\Android\Sdk` with `platforms/android-37.0`, `ndk/29.0.14206865`, `adb 37.0.3`) toolchains are now installed, and driver store before/after diff (`pnputil /enum-drivers`: `14` before -> `14` after, `0` changes; `Win32_SystemDriver`: only Windows inbox `mausbip`) confirms **zero virtual HID drivers were installed**. **No physical Xbox, PlayStation, or generic HID game controllers are attached**, **no Android ADB device is connected** (`adb devices -l` empty), and **no Mac host is available** (`NOT RUN — environment unavailable`).
+**Hardware & driver status on Windows 11 preflight host:** Stage A (`MSVC 14.44.35207`, `CMake 4.4.4`, `Ninja 1.13.2`) and Stage B (`Temurin JDK 17.0.21.1+2`, `Android Studio 2026.2.2.10`, `D:\Android\Sdk` with `platforms/android-37.0`, `ndk/29.0.14206865`, `adb 37.0.3`) toolchains are installed, and driver store before/after diff (`pnputil /enum-drivers`: `14` before -> `14` after, `0` changes; `Win32_SystemDriver`: only Windows inbox `mausbip`) confirms **zero virtual HID drivers were installed**. A physical **`Xbox 360 Controller for Windows`** (`vid=0x045e`, `pid=0x028e`, `xusb22` + `HID-compliant game controller`) was tested live on Windows 11 via [phase2_sdl3_probe.c](../../scripts/phase2_sdl3_probe.c); **`moto g34 5G`** (`Android 15`, `com.limelight.debug`) was verified for LAN video, though no controller was connected to the phone via OTG/BT (`PAD-01`..`PAD-04` remain `BLOCKED`), and no Mac host is available (`NOT RUN — environment unavailable`).
 
-Therefore, **no simulated tests are marked PASS**. All hardware test cases remain `BLOCKED` or `NOT RUN`, while source-level verification and Windows virtual gamepad driver research (`RESEARCH ONLY — NOT INSTALLED`) are recorded below.
+Therefore, **no simulated tests are marked PASS** — only directly observed `SDL3` Windows probe results on physical `Xbox 360 Controller` hardware (`PAD-07`) are marked `PASS`, while untested rows remain `BLOCKED` or `NOT RUN`.
 
 ---
 
@@ -40,7 +40,7 @@ Therefore, **no simulated tests are marked PASS**. All hardware test cases remai
 | PAD-04 | Android | DualShock / DualSense | Bluetooth / USB | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` — missing Android device, PlayStation controller, and host driver |
 | PAD-05 | macOS | Xbox-compatible | Bluetooth / USB | `NOT RUN` | `NOT RUN` | `NOT RUN` | N/A | `NOT RUN — environment unavailable` (no macOS machine or controller) |
 | PAD-06 | macOS | DualShock / DualSense | Bluetooth / USB | `NOT RUN` | `NOT RUN` | `NOT RUN` | N/A | `NOT RUN — environment unavailable` (no macOS machine or controller) |
-| PAD-07 | Windows | Xbox-compatible | USB | `BLOCKED` | `BLOCKED` | `BLOCKED` | N/A | `BLOCKED` — CMake/Ninja/MSVC now installed, but no controller connected and no Sunshine host driver approved (`RESEARCH ONLY`) |
+| PAD-07 | Windows | Xbox-compatible (`Xbox 360 Controller`, `0x045e:0x028e`) | USB (`xusb22`) | `PASS` | `PASS` (`LX=LY=RX=RY=LT=RT=0`, `type=xbox360`) | `PASS` (`CAP_RUMBLE=true`, `SDL_RumbleGamepad=true`) | N/A | **SDL3 Probe PASS** (`Cap Trig Rumble=false` / `SDL_RumbleGamepadTriggers=false` unsupported as expected); Sunshine host virtual passthrough remains `BLOCKED` (`RESEARCH ONLY` driver policy) |
 | PAD-08 | Windows | Xbox-compatible | Bluetooth | `BLOCKED` | `BLOCKED` | `BLOCKED` | N/A | `BLOCKED` — CMake/Ninja/MSVC now installed, but no controller connected and no Sunshine host driver approved |
 | PAD-09 | Windows / macOS | Generic HID | USB / Bluetooth | `BLOCKED` | `BLOCKED` | `BLOCKED` | N/A | `BLOCKED` (Windows) / `NOT RUN` (macOS) |
 | PAD-10 | Android / macOS | Disconnect while active | All | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` | `BLOCKED` — pending live streaming session and physical controller |
@@ -49,7 +49,7 @@ Therefore, **no simulated tests are marked PASS**. All hardware test cases remai
 
 ## 4. Required next actions for real hardware acceptance
 
-1. Connect a physical Xbox (USB + Bluetooth) controller and Android test phone to the Windows 11 machine.
+1. Connect the physical Xbox/PlayStation/HID controller to the `moto g34 5G` phone via Bluetooth or USB OTG and run Android tests (`PAD-01`..`PAD-04`, `PAD-10`), plus Bluetooth/Generic HID checks on Windows (`PAD-08`, `PAD-09`).
 2. Decide policy and license review for Windows virtual gamepad testing (`VIIPER` vs. `HIDMaestro` vs. `ViGEmBus` vs. `libvirtualhid`) — none is approved or installed yet.
-3. Build and run an SDL3 Windows controller probe binary (`SDL_GetGamepadProperties()`, `SDL_RumbleGamepad()`, `SDL_RumbleGamepadTriggers()`) against the connected controller over both USB and Bluetooth.
+3. Re-run [phase2_hardware_check.ps1](../../scripts/phase2_hardware_check.ps1) / [phase2_sdl3_probe.c](../../scripts/phase2_sdl3_probe.c) for Bluetooth & PlayStation/Generic HID controllers once attached.
 4. Build and install unmodified `moonlight-android` (`./gradlew assembleNonRootDebug`) on the Android phone and execute `PAD-01`..`PAD-04` and `PAD-10` against a live Sunshine Windows host session (with firewall scoped to `Private`).

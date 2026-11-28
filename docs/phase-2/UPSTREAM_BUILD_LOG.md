@@ -26,7 +26,8 @@ Per Phase 2 runbook policy, Stage A/B toolchains, a standalone local-only Sunshi
   - Release binaries (`cargo build --release -p nexa-client -p nexa-agent -p nexa-term-host` + `dotnet publish ui/NexaDesk.App -c Release -r win-x64` NativeAOT): **PASS** (`nexa_client.dll` `9,902,080` bytes, `nexa-agent.exe` `16,780,800` bytes, `nexa-term-host.exe` `8,707,072` bytes, `NexaDesk.exe` `30,299,648` bytes; copied into `.phase2-work/builds/bin/nexadesk-dist/`)
   - `cargo test --workspace --lib --no-fail-fast` (`CARGO_PROFILE_TEST_DEBUG=0` for `D:` volume budget): **PASS** (`544` passed, `0` failed, `3` ignored across 17 library targets). Full default-debug integration test build exceeded the `D:` `13.1 GB` volume limit (`LNK1140` / `LNK1318`).
   - `dotnet test ui/NexaDesk.Tests --blame-hang-timeout 10s`: **FAIL / ABORTED** (`374` passed, `1` failed `HeadlessUiTests.The_folded_banner_can_be_hidden_until_someone_new_connects` at `RenderTestsShim.Save`, `2` skipped `CrossLanguageTests`, aborted on 10s hang in `AgentLinkTests.Says_hello_first_and_attaches_on_status` / `SignalSecretTests.Hosting_waits_for_the_key_to_come_out_of_the_Keychain`)
-  - Launch / Real stream / Input / Audio: **NOT RUN** (client device & LAN test pending)
+  - Local loopback host agent smoke (`nexa-agent.exe --listen 127.0.0.1:0 --web 127.0.0.1:0 --no-lan-discovery`): **PASS** (bound TCP `127.0.0.1` + UDP QUIC `127.0.0.1`, generated `device-key` + `web-selfsigned-cert.pem`, probed Media Foundation encoder: `video encoder: GPU H.264, up to 4096x2304 at 120 fps`)
+  - Full client-to-host LAN stream / Input / Audio: **NOT RUN** (client stream session pending)
   - Controller / Rumble: **N/A (not implemented upstream)** — source scan confirmed zero gamepad/XInput/ViGEm/rumble code; `game mode` is mouse pointer lock (`Raw Input + ClipCursor`) + FEC.
 
 ## 2. RustDesk (`rustdesk/rustdesk`)
@@ -49,7 +50,8 @@ Per Phase 2 runbook policy, Stage A/B toolchains, a standalone local-only Sunshi
 - **Outcome:**
   - Clean clone & submodule init (`libs/hbb_common` @ `69cea8dafee147848ae88702029f4bf7df7224c3`): **PASS**
   - Clean Release build (`cargo build --release --all-features --target=x86_64-pc-windows-msvc`): **PASS** (`5m 24s`, `libsodium-sys` compiled & linked with MSVC; produced `hbbr.exe` `2,800,640` bytes, `hbbs.exe` `6,670,336` bytes, `rustdesk-utils.exe` `401,920` bytes; archived under `.phase2-work/builds/bin/rustdesk-server/`)
-  - Launch / Runtime relay POC: **NOT RUN** (pending RustDesk client POC)
+  - Local loopback server smoke (`hbbs.exe` + `hbbr.exe` on `127.0.0.1`): **PASS** (bound `127.0.0.1` TCP `21115`–`21119` & UDP `21116`, generated Ed25519 keys `id_ed25519`/`id_ed25519.pub`)
+  - Client-to-server relay stream POC: **NOT RUN** (deferred `RustDesk` client build)
 
 ## 4. Sunshine (`SunshineStream/Sunshine`)
 - **URL:** `https://github.com/LizardByte/Sunshine.git` (redirects to `https://github.com/SunshineStream/Sunshine.git`)
@@ -100,4 +102,4 @@ Per Phase 2 runbook policy, Stage A/B toolchains, a standalone local-only Sunshi
   - Out-of-tree CMake/Ninja/MSVC Release build (`-DSDL_TESTS=ON`): **PASS** (`568/568` targets compiled; produced `.phase2-work/builds/sdl/SDL3.dll` `2,822,656` bytes and `test/testcontroller.exe` `162,816` bytes; CRLF-regenerated `test/*.h` restored via `git restore .`)
   - Non-interactive CTest (`ctest -E 'interactive|dialog'`): **PARTIAL** (`23/25` passed, `92%`; `#2 testautomation` and `#24 testautomation-no-simd` failed only on `time_dateTimeConversion`)
   - Virtual Joystick automation (`testautomation.exe --filter joystick` with `SDL_AUDIO_DRIVER=dummy`): **PASS** (`3/3` suites passed: `joystick_testVirtual`, `joystick_testMappings`, `joystick_testMissingAxes`, `exit=0`)
-  - Physical gamepad probe test: **BLOCKED** (no physical controller attached)
+  - Physical gamepad probe test (`scripts/phase2_sdl3_probe.c` vs. USB `Xbox 360 Controller`, `0x045e:0x028e`): **PASS** (`type=xbox360`, resting axes `0`, `CAP_RUMBLE=true`, `SDL_RumbleGamepad=true`; `CAP_TRIGGER_RUMBLE=false` / `SDL_RumbleGamepadTriggers=false` unsupported as expected; Bluetooth & HID controllers `BLOCKED` pending attachment)

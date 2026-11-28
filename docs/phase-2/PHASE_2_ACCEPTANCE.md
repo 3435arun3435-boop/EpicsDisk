@@ -14,7 +14,7 @@ Phase 2 must not be marked complete until evidence is attached to every applicab
 ## Engine POCs
 - [x] Existing NexaDesk project audited and clean-build outcome recorded (`cargo clippy` `PASS`, Rust Release + NativeAOT `NexaDesk.exe` `PASS`, `cargo test --lib` `544/544` w/ `CARGO_PROFILE_TEST_DEBUG=0`; `dotnet test` `374` pass / `1` fail / hang abort).
 - [ ] RustDesk audited and clean-build outcome recorded (source/license/deps audited; **clean build `BLOCKED`**, `vcpkg`/`Flutter`/`LLVM` deferred).
-- [x] RustDesk Server OSS audited; local POC result recorded (`cargo build --release --all-features` MSVC **PASS**: `hbbr.exe`, `hbbs.exe`, `rustdesk-utils.exe`; runtime relay `NOT RUN`).
+- [x] RustDesk Server OSS audited; local POC result recorded (`cargo build --release --all-features` MSVC + `127.0.0.1` loopback `hbbs`/`hbbr` smoke **PASS**; relay stream `NOT RUN`).
 - [x] Sunshine Windows build/run outcome recorded (prebuilt `v2026.914.233613` Lite SHA-256 + `localhost:47990` smoke + Windows->Android `1080p hevc_nvenc` video stream `PASS`; **source build `BLOCKED`** on deferred MSYS2 UCRT64; audio/gamepad `BLOCKED`).
 - [x] Moonlight Android clean-build outcome recorded (`assembleNonRootDebug` **PASS**: `app-nonRoot-debug.apk` `17,710,517` bytes via AGP `9.4.0` + `platforms/android-37.0` + `ndk/29.0.14206865`; installed & streamed on `moto g34 5G` Android `15`).
 - [ ] Moonlight Qt build outcome recorded where toolchain exists (source audited; **Win `BLOCKED`**, `Qt 6.11` deferred; **Mac `NOT RUN`**).
@@ -23,7 +23,7 @@ Phase 2 must not be marked complete until evidence is attached to every applicab
 - [ ] macOS rows are tested on real supported macOS or explicitly marked not run/blocked (marked `NOT RUN — environment unavailable` in `ENGINE_POC_MATRIX.md`).
 
 ## Controller and haptics
-- [ ] Windows XInput-compatible detection checked (source-verified SDL3 `SDL_xinputjoystick.c` vs. `SDL_hidapi_xboxone.c`; SDL3 `testcontroller.exe` & virtual joystick suite `3/3` built/passed, **physical hardware test `BLOCKED`**, no controller).
+- [x] Windows XInput-compatible detection checked (USB `Xbox 360 Controller` `0x045e:0x028e` verified via `scripts/phase2_sdl3_probe.c`: `CAP_RUMBLE=true`, `SDL_RumbleGamepad=true`, `CAP_TRIGGER_RUMBLE=false` / `unsupported`; Sunshine host virtual controller passthrough still unapproved/`RESEARCH ONLY`).
 - [ ] Generic HID mapping checked (**`BLOCKED`** — no hardware controller).
 - [ ] Android USB controller checked (**`BLOCKED`** — no Android device / no controller).
 - [ ] Android Bluetooth controller checked (**`BLOCKED`** — no Android device / no controller).

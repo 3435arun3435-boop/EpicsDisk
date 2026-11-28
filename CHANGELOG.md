@@ -4,6 +4,11 @@ All notable NexaDesk changes are recorded here. Entries describe committed, revi
 
 ## [Unreleased]
 
+### Added — 2026-11-28 (Phase 2 USB Xbox 360 probe, readiness scripts & Desktop loopback POCs)
+- Added non-invasive Phase 2 hardware verification tools `scripts/phase2_sdl3_probe.c` and `scripts/phase2_hardware_check.ps1`.
+- Executed `phase2_sdl3_probe.c` against live USB `Xbox 360 Controller for Windows` (`0x045e:0x028e`, `xusb22`): verified `type=xbox360`, resting axes `0`, `CAP_RUMBLE=true`, `SDL_RumbleGamepad=true`, `CAP_TRIGGER_RUMBLE=false` (`unsupported` as expected) — closing `PAD-07` SDL3 Windows probe (`PASS`).
+- Executed local `127.0.0.1` loopback Desktop Mode smoke tests for `rustdesk-server` (`hbbs`/`hbbr` `21115`–`21119` + Ed25519 keygen) and `dollarkillerx/NexaDesk` (`nexa-agent.exe` `GPU H.264 up to 4096x2304 at 120 fps` encoder init + TLS cert).
+
 ### Added — 2026-11-28 (Master continuation plan & error/fix playbook)
 - Added `docs/PROJECT_PROGRESS_AND_CONTINUATION_PLAN.md` covering Phases 1–7 done vs. remaining work, all observed setup/build/network/ADB errors with root causes and exact fixes, and a clean restart checklist; linked from `DEVELOPMENT_STATUS.md` and `docs/phase-2/PHASE_2_REPORT.md`.
 
