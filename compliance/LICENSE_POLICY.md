@@ -6,14 +6,21 @@ NexaDesk is intended to be an open-source project. The repository must remain au
 
 ## Why the root license is pending
 
-The planned upstream projects use different GPL-family licenses. The legal consequences depend on whether each component is a separate process, a linked library, a modified fork, a combined distribution or a network service. The repository must not guess that one root license automatically covers all components.
+The candidate upstream projects verified on `2026-11-28` span multiple open-source and source-available license families:
+
+- **Desktop Mode candidates (`dollarkillerx/NexaDesk`, `rustdesk/rustdesk`, `rustdesk/rustdesk-server`):** `AGPL-3.0` / `AGPL-3.0-or-later` (plus nested third-party crates such as `third_party/dimpl` under `MIT OR Apache-2.0`). AGPL-3.0 triggers corresponding-source obligations for network-accessible modified versions.
+- **Gaming Mode stack (`SunshineStream/Sunshine`, `moonlight-stream/moonlight-android`, `moonlight-stream/moonlight-qt`):** `GPL-3.0` (plus trademark/attribution notices such as Sunshine's `NOTICE`).
+- **Desktop gamepad abstraction (`libsdl-org/SDL`):** `Zlib` license.
+- **Host-side virtual gamepad drivers (flag for manual review):** Sunshine's current Windows/macOS documentation references `Virtual HID Broker` (`libvirtualhid`), which uses the **LizardByte Source-Available License** and requires a paid machine license, alongside legacy end-of-life `ViGEmBus` on Windows.
+
+The legal consequences depend on whether each component is run as a separate process over IPC, linked as a library, modified as a fork, distributed as a combined installer, or exposed as a network service. The repository must not guess that one root license automatically covers all components.
 
 For Phase 1:
 
 - No upstream code is copied or vendored.
 - Each upstream source remains a separately tracked dependency candidate.
-- Original license and notice files must be retained when code is imported.
-- The final license for original NexaDesk code and the distribution model must be reviewed before the first integrated release.
+- Original license and notice files (including non-standard filenames such as `LICENCE`, `LICENSE.txt`, and `NOTICE`) must be retained when code is imported.
+- The final license for original NexaDesk code and the distribution model must be reviewed and approved before the first integrated release.
 
 ## Required compliance artefacts
 
@@ -22,16 +29,17 @@ For Phase 1:
 - Software Bill of Materials (SBOM)
 - Upstream commit pin and patch history
 - Source-code availability and corresponding-source plan
-- Build and distribution notices
+- Build and distribution notices (including any optional external driver disclosures)
 
 ## Rules
 
-1. Never remove upstream copyright or license notices.
-2. Never relicense third-party code without permission.
+1. Never remove upstream copyright, trademark, or license notices (`LICENSE`, `LICENCE`, `NOTICE`, etc.).
+2. Never relicense third-party code without permission from the copyright holders.
 3. Keep upstream modifications documented and reproducible.
-4. Audit transitive dependencies, drivers and binary assets.
-5. Review whether a component is linked, embedded, forked or distributed as a separate process.
-6. Review source-code obligations for network-accessible modified components.
-7. Do not distribute binaries until license compatibility and required notices/source offers are complete.
+4. Audit transitive dependencies, drivers, submodules, and binary assets.
+5. Review whether each component is linked, embedded, forked, or distributed/launched as a separate process.
+6. Review corresponding-source obligations for network-accessible modified AGPL-3.0 components.
+7. Clearly separate optional proprietary or source-available external drivers from the open-source core, and disclose licensing/cost constraints before installation.
+8. Do not distribute binaries until license compatibility, required notices, and corresponding-source offers are complete.
 
 This is an engineering compliance policy, not legal advice. Obtain legal review before public binary distribution.

@@ -54,7 +54,7 @@ Android Client (Gaming-first / Desktop optional)      macOS Client (Desktop-firs
                  +--------------------+--------------------+
                  |                                         |
           Desktop adapter                            Gaming adapter
-          RustDesk stack                              Moonlight stack
+       Desktop engine (TBD)                          Moonlight stack
                  |                                         |
           Selected desktop host                       Sunshine host
                  |                                         |

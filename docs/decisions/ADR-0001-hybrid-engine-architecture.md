@@ -11,7 +11,7 @@ Desktop remote control and interactive game streaming have different technical s
 
 Use two independent engines behind a NexaDesk session router:
 
-- RustDesk-based engine for full desktop control.
+- Selected desktop-control engine for full desktop control (evaluating RustDesk and the existing `dollarkillerx/NexaDesk` QUIC remote-desktop project in Phase 2 before final selection).
 - Sunshine + Moonlight-based engine for gaming.
 
 NexaDesk owns the unified UI, device registry, preference/detection layer, session permissions, diagnostics and engine lifecycle integration.

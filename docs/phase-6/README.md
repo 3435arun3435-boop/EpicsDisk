@@ -6,7 +6,7 @@ Integrate secure device management and cross-engine workflows, then enable remot
 ## Workstreams
 - NexaDesk control plane: trusted devices, QR pairing, revocation, session metadata and policy.
 - Bind NexaDesk device identity to engine-specific pairing/identity without weakening native engine authentication.
-- RustDesk Server OSS for Desktop Mode remote rendezvous/relay.
+- Selected desktop engine rendezvous/relay stack (for example, RustDesk Server OSS or `nexa-signal` depending on Phase 2 selection) for Desktop Mode remote connectivity.
 - Private VPN first for Sunshine/Moonlight remote gaming; design protocol-compatible relay only after validation.
 - File manager with explicit folder grants, progress, cancellation and integrity validation.
 - Clipboard sync with explicit opt-in.

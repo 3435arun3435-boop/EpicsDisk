@@ -29,6 +29,7 @@
 - `README.md`
 - `DEVELOPMENT_STATUS.md`
 - `CHANGELOG.md`
+- `UPSTREAMS.md`
 - `docs/ROADMAP.md`
 - `docs/architecture/FINAL_ARCHITECTURE.md`
 - `controllers/CONTROLLER_AND_HAPTICS_SPEC.md`
@@ -38,8 +39,12 @@
 - `docs/decisions/ADR-0002-controller-abstraction.md`
 - `docs/phase-1/PHASE_1_EXECUTION_PLAN.md`
 - `docs/phase-1/PHASE_1_ACCEPTANCE.md`
+- `docs/phase-1/PHASE_1_START_HERE.md`
+- `docs/phase-1/PHASE_1_ANTIGRAVITY_TASK.md`
+- `docs/phase-1/PHASE_1_REPORT.md`
 - `docs/phase-1/GITHUB_SETUP.md`
 - `docs/research/NEW_NEXADESK_NAME_COLLISION.md`
+- `scripts/publish_to_github.ps1`
 
 ## Tasks
 

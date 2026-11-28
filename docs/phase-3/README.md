@@ -8,7 +8,7 @@ Turn the proven host engines into managed NexaDesk host experiences on Windows a
 - Windows: capture/display enumeration, audio, encoder/driver readiness, host identity and input permissions.
 - macOS: ScreenCaptureKit/engine capture, OS-version gating, Screen Recording, Accessibility and audio permission diagnostics.
 - Sunshine host manager for Gaming Mode.
-- RustDesk host manager for Desktop Mode.
+- Selected desktop engine host manager for Desktop Mode (RustDesk or `dollarkillerx/NexaDesk`, per Phase 2 selection).
 - Visible active-session indicator, host approval and emergency disconnect.
 - Secure local IPC between NexaDesk and engine processes.
 
