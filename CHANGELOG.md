@@ -4,6 +4,9 @@ All notable NexaDesk changes are recorded here. Entries describe committed, revi
 
 ## [Unreleased]
 
+### Added — 2026-11-28 (Master continuation plan & error/fix playbook)
+- Added `docs/PROJECT_PROGRESS_AND_CONTINUATION_PLAN.md` covering Phases 1–7 done vs. remaining work, all observed setup/build/network/ADB errors with root causes and exact fixes, and a clean restart checklist; linked from `DEVELOPMENT_STATUS.md` and `docs/phase-2/PHASE_2_REPORT.md`.
+
 ### Added — 2026-11-28 (Phase 2 Windows 11 -> Android live Gaming LAN stream POC)
 - Removed `Public`-profile `Query User` rules on `sunshine.exe`, set `Wi-Fi` to `Private`, configured `Private` + `LocalSubnet` Sunshine firewall rules, and locked Web UI to localhost (`origin_web_ui_allowed = pc`).
 - Authorized `moto g34 5G` (`Android 15`, SDK `35`) over ADB, installed `app-nonRoot-debug.apk` (`com.limelight.debug`), paired `DESKTOP-IRV97TL`, and verified live `1920x1080` `hevc_nvenc` -> Qualcomm `hevcDLowLat` streaming up to `59.54 fps` (audio `BLOCKED` on `0x80070490` / `0` PC devices; gamepad `BLOCKED` pending controller & driver).

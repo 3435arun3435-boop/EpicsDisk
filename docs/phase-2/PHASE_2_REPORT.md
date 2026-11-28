@@ -61,6 +61,7 @@ All 7 repositories were cloned unmodified (`--depth 1`) into gitignored `.phase2
 - [ENGINE_SELECTION_DECISION.md](ENGINE_SELECTION_DECISION.md)
 - [PHASE_2_ACCEPTANCE.md](PHASE_2_ACCEPTANCE.md)
 - [ADR-0003-engine-selection.md](../decisions/ADR-0003-engine-selection.md) (Proposed/Provisional)
+- [PROJECT_PROGRESS_AND_CONTINUATION_PLAN.md](../PROJECT_PROGRESS_AND_CONTINUATION_PLAN.md) (Phases 1–7 remaining plan, error/fix playbook, and next-session restart checklist)
 - [THIRD_PARTY_LICENSE_AUDIT.md](../../compliance/THIRD_PARTY_LICENSE_AUDIT.md)
 - [compliance/SBOM/README.md](../../compliance/SBOM/README.md), [generate_upstream_sbom.py](../../compliance/SBOM/generate_upstream_sbom.py), [upstream-manifests-inventory.json](../../compliance/SBOM/upstream-manifests-inventory.json)
 - Updated [UPSTREAMS.md](../../UPSTREAMS.md), [DEVELOPMENT_STATUS.md](../../DEVELOPMENT_STATUS.md), [CHANGELOG.md](../../CHANGELOG.md)
