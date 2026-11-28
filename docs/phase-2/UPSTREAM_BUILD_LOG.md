@@ -10,7 +10,7 @@
 - **Verified Stage B tools (`PASS`):** Eclipse Temurin JDK `17.0.21.1+2` (`JAVA_HOME=C:\Program Files\Eclipse Adoptium\jdk-17.0.21.10002-hotspot`), Android Studio `2026.2.2.10`, Android SDK at `D:\Android\Sdk` (`platforms/android-37.0` `ApiLevel=37.0` rev `2`, `ndk/29.0.14206865`, `build-tools/37.0.0`, `platform-tools 37.0.3` / `adb 1.0.41`, `cmdline-tools/latest 23.0.0`)
 - **Deferred / missing tools & hardware:** `gh`, `vcpkg`, `flutter`, `MSYS2 UCRT64`, `LLVM/libclang`, `qmake` (`Qt 6.11+`), Mac/Xcode, Android test phone (`adb devices -l` empty), physical game controllers, and virtual HID drivers (`RESEARCH ONLY — NOT INSTALLED`).
 
-Per Phase 2 runbook policy, Stage A/B toolchains and a standalone local-only Sunshine Lite prebuilt binary were verified without installing any Windows services, virtual HID drivers, or scripted firewall rules. Note that interactive Windows Security Alert prompts during `sunshine.exe` startup created two `Query User` `Allow` firewall rules (`Profile: Public`); `sunshine.exe` was stopped cleanly after verification until firewall rules are restricted to `Private`. Actual upstream source builds remain `NOT RUN` (toolchain cleared) or `BLOCKED` (deferred SDKs/hardware).
+Per Phase 2 runbook policy, Stage A/B toolchains, a standalone local-only Sunshine Lite prebuilt binary, and the 4 clean unmodified upstream builds whose toolchains are present (`SDL3`, `rustdesk-server`, `dollarkillerx/NexaDesk`, `moonlight-android`) were executed without modifying upstream source, installing Windows services, adding virtual HID drivers, or adding scripted firewall rules. Note that interactive Windows Security Alert prompts during `sunshine.exe` startup created two `Query User` `Allow` firewall rules (`Profile: Public`); `sunshine.exe` was stopped cleanly after verification until firewall rules are restricted to `Private`. Runtime LAN/hardware POCs and deferred-SDK builds (`rustdesk`, `Sunshine` source, `Moonlight Qt`) remain `BLOCKED` or `NOT RUN`.
 
 ---
 
@@ -19,11 +19,14 @@ Per Phase 2 runbook policy, Stage A/B toolchains and a standalone local-only Sun
 - **License files:** `LICENSE` (`AGPL-3.0-or-later`), `third_party/dimpl/LICENSE-MIT.txt`, `third_party/dimpl/LICENSE-APACHE.txt`
 - **Tested branch / release / commit SHA:** `main` / `v0.1.48` / `1aec0cbb244bdfe7c84bae6a32bf17a304156327`
 - **Clone command:** `git clone --depth 1 https://github.com/dollarkillerx/NexaDesk.git .phase2-work/upstream/nexadesk-upstream`
-- **Build prerequisites (from `Cargo.toml`, `docs/WINDOWS.md`, `ui/NexaDesk.App/NexaDesk.App.csproj`):** Rust toolchain (Edition 2024), MSVC VS Build Tools + CMake (for `audiopus_sys` / `libopus 1.3.1`), `.NET 10.0 SDK` (for Avalonia `12.1.6` UI).
+- **Build prerequisites (from `Cargo.toml`, `docs/WINDOWS.md`, `ui/NexaDesk.App/NexaDesk.App.csproj`):** Rust toolchain (Edition 2024), MSVC VS Build Tools + CMake (for `audiopus_sys` / `libopus 1.3.1`), `.NET 10.0 SDK` (for Avalonia `12.1.6` UI + `PublishAot`).
 - **Outcome:**
-  - Clean clone: **PASS**
-  - Toolchain prerequisites (`rustc` `1.100.1`, `cargo` `1.100.1`, MSVC `14.44.35207`, `cmake` `4.4.4`, `.NET 10.0.404`): **PASS**
-  - Configure / Build / Launch / Real stream / Input / Audio: **NOT RUN** (Stage A toolchain gate cleared; source build execution and LAN testing pending)
+  - Clean clone & Stage A toolchains: **PASS**
+  - `cargo clippy --workspace --all-targets -- -D warnings`: **PASS** (`exit=0`)
+  - Release binaries (`cargo build --release -p nexa-client -p nexa-agent -p nexa-term-host` + `dotnet publish ui/NexaDesk.App -c Release -r win-x64` NativeAOT): **PASS** (`nexa_client.dll` `9,902,080` bytes, `nexa-agent.exe` `16,780,800` bytes, `nexa-term-host.exe` `8,707,072` bytes, `NexaDesk.exe` `30,299,648` bytes; copied into `.phase2-work/builds/bin/nexadesk-dist/`)
+  - `cargo test --workspace --lib --no-fail-fast` (`CARGO_PROFILE_TEST_DEBUG=0` for `D:` volume budget): **PASS** (`544` passed, `0` failed, `3` ignored across 17 library targets). Full default-debug integration test build exceeded the `D:` `13.1 GB` volume limit (`LNK1140` / `LNK1318`).
+  - `dotnet test ui/NexaDesk.Tests --blame-hang-timeout 10s`: **FAIL / ABORTED** (`374` passed, `1` failed `HeadlessUiTests.The_folded_banner_can_be_hidden_until_someone_new_connects` at `RenderTestsShim.Save`, `2` skipped `CrossLanguageTests`, aborted on 10s hang in `AgentLinkTests.Says_hello_first_and_attaches_on_status` / `SignalSecretTests.Hosting_waits_for_the_key_to_come_out_of_the_Keychain`)
+  - Launch / Real stream / Input / Audio: **NOT RUN** (client device & LAN test pending)
   - Controller / Rumble: **N/A (not implemented upstream)** — source scan confirmed zero gamepad/XInput/ViGEm/rumble code; `game mode` is mouse pointer lock (`Raw Input + ClipCursor`) + FEC.
 
 ## 2. RustDesk (`rustdesk/rustdesk`)
@@ -44,9 +47,9 @@ Per Phase 2 runbook policy, Stage A/B toolchains and a standalone local-only Sun
 - **Clone command:** `git clone --depth 1 https://github.com/rustdesk/rustdesk-server.git .phase2-work/upstream/rustdesk-server`
 - **Build prerequisites:** Rust toolchain (`cargo`), C toolchain/OpenSSL for native-tls/reqwest if enabled.
 - **Outcome:**
-  - Clean clone: **PASS**
-  - Toolchain prerequisites (`rustc` `1.100.1`, `cargo` `1.100.1`, MSVC `14.44.35207`): **PASS**
-  - Configure / Build / Launch: **NOT RUN** (Stage A Rust/MSVC gate cleared; build execution pending)
+  - Clean clone & submodule init (`libs/hbb_common` @ `69cea8dafee147848ae88702029f4bf7df7224c3`): **PASS**
+  - Clean Release build (`cargo build --release --all-features --target=x86_64-pc-windows-msvc`): **PASS** (`5m 24s`, `libsodium-sys` compiled & linked with MSVC; produced `hbbr.exe` `2,800,640` bytes, `hbbs.exe` `6,670,336` bytes, `rustdesk-utils.exe` `401,920` bytes; archived under `.phase2-work/builds/bin/rustdesk-server/`)
+  - Launch / Runtime relay POC: **NOT RUN** (pending RustDesk client POC)
 
 ## 4. Sunshine (`SunshineStream/Sunshine`)
 - **URL:** `https://github.com/LizardByte/Sunshine.git` (redirects to `https://github.com/SunshineStream/Sunshine.git`)
@@ -69,9 +72,8 @@ Per Phase 2 runbook policy, Stage A/B toolchains and a standalone local-only Sun
 - **Clone command:** `git clone --depth 1 https://github.com/moonlight-stream/moonlight-android.git .phase2-work/upstream/moonlight-android`
 - **Build prerequisites (from `build.gradle`, `app/build.gradle`, `gradle-wrapper.properties`):** JDK `17`, Android Studio / Android SDK (`compileSdk 37`, `targetSdk 36`, `minSdk 21`), Android NDK `29.0.14206865`, Gradle `9.7.1` / AGP `9.4.0`, `git submodule update --init --recursive` (`moonlight-common-c`), `local.properties`.
 - **Outcome:**
-  - Clean clone: **PASS**
-  - Stage B toolchain & SDK prerequisites (`Temurin JDK 17.0.21.1+2`, `Android Studio 2026.2.2.10`, `D:\Android\Sdk` with `platforms/android-37.0` `ApiLevel=37.0`, `ndk/29.0.14206865`, `build-tools/37.0.0`, `platform-tools 37.0.3`, `cmdline-tools/latest 23.0.0`, User env vars): **PASS** (note Google installs API 37 under `platforms/android-37.0` rather than `platforms/android-37`; Android Studio GUI Gradle JDK setting not yet opened interactively)
-  - Configure / Build / APK: **NOT RUN** (Stage B toolchain gate cleared; `moonlight-common-c` submodule init & `./gradlew assembleNonRootDebug` execution pending)
+  - Clean clone & submodule init (`moonlight-common-c` `874ac954`, `enet` `aca87840`, `nanors` `b1e3c22c`) + Stage B SDKs: **PASS**
+  - Configure / Build / APK (`./gradlew.bat assembleNonRootDebug --no-daemon`, gitignored `local.properties` pointing to `D:\Android\Sdk` + `ndk\29.0.14206865`): **PASS** (`BUILD SUCCESSFUL in 2m 6s`, `48` tasks executed; AGP `9.4.0` + Gradle `9.7.1` resolved `platforms/android-37.0` and NDK `29.0.14206865`; produced `app/build/outputs/apk/nonRoot/debug/app-nonRoot-debug.apk` `17,710,517` bytes)
   - Device install / Stream / Controller / Rumble: **BLOCKED** (`adb devices -l` is empty; no physical Android phone attached)
 
 ## 6. Moonlight Qt (`moonlight-stream/moonlight-qt`)
@@ -92,7 +94,8 @@ Per Phase 2 runbook policy, Stage A/B toolchains and a standalone local-only Sun
 - **Clone command:** `git clone --depth 1 https://github.com/libsdl-org/SDL.git .phase2-work/upstream/sdl`
 - **Build prerequisites (from `CMakeLists.txt`):** CMake `>= 3.16`, MSVC / Clang / MinGW C compiler.
 - **Outcome:**
-  - Clean clone: **PASS**
-  - Stage A toolchain prerequisites (`cmake 4.4.4`, `ninja 1.13.2`, MSVC `14.44.35207`): **PASS**
-  - Configure / Build: **NOT RUN** (Stage A build gate cleared; SDL3 probe build pending)
+  - Clean clone & Stage A toolchains: **PASS**
+  - Out-of-tree CMake/Ninja/MSVC Release build (`-DSDL_TESTS=ON`): **PASS** (`568/568` targets compiled; produced `.phase2-work/builds/sdl/SDL3.dll` `2,822,656` bytes and `test/testcontroller.exe` `162,816` bytes; CRLF-regenerated `test/*.h` restored via `git restore .`)
+  - Non-interactive CTest (`ctest -E 'interactive|dialog'`): **PARTIAL** (`23/25` passed, `92%`; `#2 testautomation` and `#24 testautomation-no-simd` failed only on `time_dateTimeConversion`)
+  - Virtual Joystick automation (`testautomation.exe --filter joystick` with `SDL_AUDIO_DRIVER=dummy`): **PASS** (`3/3` suites passed: `joystick_testVirtual`, `joystick_testMappings`, `joystick_testMissingAxes`, `exit=0`)
   - Physical gamepad probe test: **BLOCKED** (no physical controller attached)

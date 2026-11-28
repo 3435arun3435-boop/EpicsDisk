@@ -4,6 +4,12 @@ All notable NexaDesk changes are recorded here. Entries describe committed, revi
 
 ## [Unreleased]
 
+### Added — 2026-11-28 (Phase 2 unmodified Stage A/B upstream build results)
+- Built unmodified `libsdl-org/SDL` (`b21ee37b`) out-of-tree (`568/568` targets, `SDL3.dll` + `testcontroller.exe`; `ctest` `23/25` non-interactive, `testautomation --filter joystick` `3/3`).
+- Built unmodified `rustdesk/rustdesk-server` (`680b6039` + `libs/hbb_common` `69cea8da`) Release MSVC (`hbbr.exe`, `hbbs.exe`, `rustdesk-utils.exe`).
+- Built unmodified `dollarkillerx/NexaDesk` (`1aec0cbb`): `cargo clippy` (`exit=0`), Release + NativeAOT `NexaDesk.exe`, `cargo test --lib` (`544/544` w/ `CARGO_PROFILE_TEST_DEBUG=0`); recorded `dotnet test` (`374` passed, `1` failed, aborted on `10s` hang).
+- Built unmodified `moonlight-stream/moonlight-android` (`b48494cb` + `moonlight-common-c` `874ac954`) `app-nonRoot-debug.apk` (`17,710,517` bytes) using AGP `9.4.0`, Gradle `9.7.1`, `platforms/android-37.0`, and NDK `29.0.14206865`.
+
 ### Added — 2026-11-28 (Phase 2 Stage A/B toolchain verification & Sunshine Lite local smoke)
 - Installed and verified Windows 11 Stage A build toolchains (`VS 2022 Build Tools 17.14.45` / `MSVC 14.44.35207` with C compiler smoke test, `rustc`/`cargo` `1.100.1` MSVC, `CMake 4.4.4`, `Ninja 1.13.2`, `.NET SDK 10.0.404`) and Stage B Android toolchains (`Temurin JDK 17.0.21.1+2`, `Android Studio 2026.2.2.10`, `D:\Android\Sdk` with `platforms/android-37.0`, `ndk/29.0.14206865`, `build-tools/37.0.0`, `platform-tools 37.0.3` / `adb 1.0.41`).
 - Verified `Sunshine v2026.914.233613` (`63d35f70`) Windows AMD64 Lite archive SHA-256 (`233008e46f4c0e501a586cbfd6c4fd4a4c0d414a0b5fc7f13c070eb92ec3824b`), user-session startup (`GTX 1650 NVENC H.264/HEVC`, `0` audio devices, `ViGEmBus` missing), and `https://localhost:47990` Web UI (`HTTP 307`) with zero Windows services and zero added drivers (`pnputil` `14` -> `14`).
