@@ -42,3 +42,9 @@ secrets/
 coverage/
 reports/
 *.log
+
+# Phase 2 upstream audit/build work (keep upstream source/builds out of product repo)
+.phase2-work/
+artifacts/phase-2/**
+!artifacts/phase-2/.gitkeep
+*.pdb

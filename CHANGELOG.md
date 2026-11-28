@@ -4,7 +4,11 @@ All notable NexaDesk changes are recorded here. Entries describe committed, revi
 
 ## [Unreleased]
 
-### Added — 2026-11-28
+### Added — 2026-11-28 (Phase 2 starter kit)
+- Added Phase 2 start guide, Antigravity execution task, engine POC matrix, controller/haptics test plan, upstream build log template, Phase 2 acceptance checklist, and non-invasive Windows preflight script (`scripts/phase2_preflight.ps1`).
+- Updated `.gitignore` to exclude `.phase2-work/` and generated `artifacts/phase-2/` outputs.
+
+### Added — 2026-11-28 (Phase 1)
 - Initial seven-phase roadmap and project scaffold.
 - Hybrid desktop/gaming architecture baseline.
 - Initial upstream repository and license inventory.
