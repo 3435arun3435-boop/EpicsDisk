@@ -25,18 +25,21 @@
   3. **4 Clean Unmodified Upstream Builds & Local Loopback Smokes (`PASS`):**
      - `SDL3`: `568/568` targets compiled (`SDL3.dll`, `testcontroller.exe`); `ctest` `23/25` non-interactive (`time_dateTimeConversion` failed); Joystick virtual suite `3/3` (`SDL_AUDIO_DRIVER=dummy`).
      - `rustdesk-server`: `hbbr.exe`, `hbbs.exe`, `rustdesk-utils.exe` Release MSVC `PASS` (`libs/hbb_common` @ `69cea8da`), plus `127.0.0.1` loopback server startup & Ed25519 keygen `PASS`.
-     - `dollarkillerx/NexaDesk`: `cargo clippy` (`exit=0`), Release Rust binaries + NativeAOT `NexaDesk.exe` (`30.3 MB`) `PASS`, `cargo test --lib` (`544/544`, `CARGO_PROFILE_TEST_DEBUG=0`), and `nexa-agent.exe` `127.0.0.1` loopback host smoke (`GPU H.264 up to 4096x2304 at 120 fps`) `PASS`. *(Recorded `.NET` suite `374` pass / `1` fail / hang abort).*
+     - `dollarkillerx/NexaDesk`: `cargo clippy` (`exit=0`), Release Rust binaries + NativeAOT `NexaDesk.exe` (`30.3 MB`) `PASS`, `cargo test --lib` (`544/544`, `CARGO_PROFILE_TEST_DEBUG=0`), and `nexa-agent.exe` `127.0.0.1` loopback host smoke (`GPU H.264 up to 4096x2304 at 120 fps` + HTTPS web client `200 OK`) `PASS`. *(Recorded `.NET` suite `374` pass / `1` fail / hang abort).*
      - `moonlight-android`: `./gradlew.bat assembleNonRootDebug --no-daemon` `PASS` (`app-nonRoot-debug.apk` `17.7 MB`, `moonlight-common-c` `874ac954`).
   4. **Windows 11 -> Android Live Gaming Stream POC (`PASS` for Video/Pairing):** Hardened Windows Firewall (`Wi-Fi` set to `Private`, `Private` + `LocalSubnet` Sunshine rules, `origin_web_ui_allowed = pc`, zero services, zero drivers), authorized `moto g34 5G` (Android `15`) via ADB, sideloaded `app-nonRoot-debug.apk`, paired `DESKTOP-IRV97TL`, and streamed `1920x1080` `hevc_nvenc` -> Qualcomm `hevcDLowLat` up to `59.54 fps`.
   5. **Physical Xbox 360 Controller Hardware Probe (`PAD-07` SDL3 `PASS`):** Built [phase2_sdl3_probe.c](../scripts/phase2_sdl3_probe.c) and [phase2_hardware_check.ps1](../scripts/phase2_hardware_check.ps1); tested live USB `Xbox 360 Controller` (`0x045e:0x028e`, `xusb22`): resting axes `0`, `CAP_RUMBLE=true`, `SDL_RumbleGamepad=true`, `CAP_TRIGGER_RUMBLE=false` (`unsupported` as expected).
   6. **Gamepad Driver Research (`RESEARCH ONLY — NOT INSTALLED`):** Evaluated `ViGEmBus` (EOL), `libvirtualhid` (paid machine license), `Alia5/VIIPER` (`v0.9.0`, `GPL-3.0`/`MIT`, `usbip-win2`, localhost TCP only), and `hifihedgehog/HIDMaestro` (`v2.4.1`, `MIT` w/ custom preamble, UMDF2 local CA cert). `pnputil` diff (`14` -> `14`) confirms `0` drivers added.
-- **Remaining in Phase 2 (`~28%`):**
-  1. Plug in/connect a Windows audio output/loopback device (`0` active `AudioEndpoint`s currently; note Bluetooth headsets seen in PnP were disconnected/inactive) and verify audio streaming.
-  2. Connect the `moto g34 5G` phone back via USB / connect controllers over Bluetooth & OTG to run Android `PAD-01`..`PAD-04`, `PAD-08`..`PAD-10`.
-  3. Approve a host virtual gamepad driver policy (`VIIPER` vs `HIDMaestro` vs `ViGEmBus` test vs `libvirtualhid`).
-  4. Run a full client-to-host Desktop Mode session (`NexaDesk.exe` / browser viewer) and decide on deferred `RustDesk` (`vcpkg`, `Flutter 3.24.5`, `LLVM`), `Sunshine` MSYS2 source build, and `Moonlight Qt` (`Qt 6.11+`) vs. disk budget (`C:` `13.88 GB`, `D:` `11.90 GB` free).
-  5. Test on real macOS hardware (`macOS 15+` / `Xcode 15+`) or document a formal temporary macOS deferral.
-  6. Finalize [ENGINE_SELECTION_DECISION.md](phase-2/ENGINE_SELECTION_DECISION.md) and [ADR-0003-engine-selection.md](decisions/ADR-0003-engine-selection.md), and pass [PHASE_2_ACCEPTANCE.md](phase-2/PHASE_2_ACCEPTANCE.md).
+- **Selected Policy Directions (`2026-11-28`, Windows + Android Phase 2 Focus):**
+  1. **Audio:** Physical/Bluetooth endpoint `Headphones (5- realme Buds T200 Lite)` (`Stereo`) is now `Active` in `audio-info.exe` (reconnect Moonlight Desktop to test live Android audio); prefer optional user-installed WHQL `VB-CABLE` later for headless operation without `testsigning on`.
+  2. **Virtual Gamepad Driver:** Keep `RESEARCH ONLY — NOT INSTALLED` for Phase 2 baseline; adopt `Alia5/VIIPER` (`GPL-3.0`/`MIT`, `127.0.0.1`-only USBIP) as Phase 3/5 open-source target.
+  3. **Desktop Mode POC:** Test `dollarkillerx/NexaDesk` live first; defer `RustDesk` SDK (`vcpkg`/`Flutter`/`LLVM`) given `C: 13.88 GB / D: 11.90 GB` disk budget.
+  4. **macOS Scope:** Formally mark `Hardware unavailable — Deferred` until Mac hardware is available, unblocking Windows 11 + Android Phase 3 entry once live audio, desktop session, and Android controller tests finish.
+- **Remaining in Phase 2 (`~26%`):**
+  1. Reconnect Moonlight Desktop on `moto g34 5G` and verify live audio capture/playback over `Headphones (5- realme Buds T200 Lite)` (`Active`).
+  2. Connect the `moto g34 5G` phone back via USB / pair Xbox 360 controller over Bluetooth/OTG to run Android `PAD-01`..`PAD-04`, `PAD-08`..`PAD-10`.
+  3. Run a live client-to-host `dollarkillerx/NexaDesk` desktop viewer session (HTTPS web client or `NexaDesk.exe`).
+  4. Finalize [ENGINE_SELECTION_DECISION.md](phase-2/ENGINE_SELECTION_DECISION.md) and [ADR-0003-engine-selection.md](decisions/ADR-0003-engine-selection.md), and pass [PHASE_2_ACCEPTANCE.md](phase-2/PHASE_2_ACCEPTANCE.md).
 
 ---
 

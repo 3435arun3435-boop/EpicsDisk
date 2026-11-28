@@ -34,8 +34,12 @@
 
 ---
 
-## 3. Blockers preventing final selection today
+## 3. Recommended Policy Selections & Remaining Gates (`2026-11-28`)
 
-1. Missing Windows build toolchains (`rustc`/`cargo`, MSVC, `cmake`, `ninja`, `.NET 10`, `vcpkg`, `flutter`, `Qt 6.11`, JDK 17 + Android SDK/NDK).
-2. Missing explicit user approval to install Sunshine Windows service/firewall/virtual gamepad driver.
-3. Missing physical Android phone, Mac host/client, and physical Xbox/PlayStation/HID controllers.
+With toolchains (`MSVC`, `Rust`, `CMake`, `Ninja`, `.NET 10`, `Temurin JDK 17`, `Android SDK 37.0` + `NDK 29.0.14206865`), 4 unmodified builds (`SDL3`, `rustdesk-server`, `dollarkillerx/NexaDesk`, `moonlight-android`), Windows->Android `1080p hevc_nvenc` LAN video streaming (`moto g34 5G`), USB `Xbox 360 Controller` SDL3 hardware probing, and Desktop agent (`nexa-agent` `GPU H.264 4K120` + HTTPS web client `200 OK`) verified:
+
+1. **Windows Audio Endpoint (Active Now / Optional Headless Policy):** Physical/Bluetooth endpoint `Headphones (5- realme Buds T200 Lite)` (`Stereo`) is now `Active` in `audio-info.exe` for immediate live Android audio stream verification (requires Moonlight reconnect). For future headless operation with zero speakers attached, prefer WHQL-signed freeware `VB-CABLE` (user-installed outside repo, no `testsigning` needed) rather than kernel `testsigning on` (`VirtualDrivers/Virtual-Audio-Driver` beta).
+2. **Virtual Gamepad Driver Policy (`Phase 3/5 Target` vs. `Phase 2`):** Keep `RESEARCH ONLY — NOT INSTALLED` during unmodified Phase 2 baseline checks (`PAD-07` SDL3 probe already verified locally without modifying system drivers). Adopt **`Alia5/VIIPER`** (`v0.9.0`, `GPL-3.0`/`MIT`, `vadimgrn/usbip-win2`, bound strictly `127.0.0.1`) over EOL `ViGEmBus`, paid `libvirtualhid`, and root-CA-injecting `HIDMaestro` for Phase 3/5 host gamepad integration.
+3. **Desktop Mode POC Focus vs. Disk Budget:** Prioritize live client-to-host verification of already-built **`dollarkillerx/NexaDesk`** (`NexaDesk.exe` + `nexa-agent.exe` + web viewer) and `rustdesk-server`, while deferring full `rustdesk/rustdesk` (`vcpkg` + `Flutter 3.24.5` + `LLVM`, `61` git forks) given `C:` `13.88 GB` / `D:` `11.90 GB` disk constraints.
+4. **macOS Scope:** Formally record macOS (`macOS 15+` / `Xcode 15+`) as **Hardware unavailable — Deferred** until a Mac test machine is accessible, rather than blocking Windows 11 + Android Phase 2 closeout indefinitely.
+5. **Remaining checks to finalize `ADR-0003`:** Live Android audio reconnect verification, Android controller (`PAD-01`..`PAD-04`) + live `dollarkillerx/NexaDesk` desktop viewer stream verification.
