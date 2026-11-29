@@ -3,20 +3,39 @@
 use crate::adapters::{DesktopNexaAdapter, EngineAdapter, GamingSunshineAdapter, StartOutcome};
 use crate::capabilities::CapabilityProbe;
 use crate::error::{ErrorCode, HostError};
+use crate::gaming_profiles::{
+    recommend_gaming_profile, AdaptiveProfileRecommendation, GamingQualityPreset,
+};
 use crate::model::{
-    DesktopStatusSnapshot, DiagnosticEvent, EngineHealth, EngineId, EngineMode,
+    CapabilityStatus, DesktopStatusSnapshot, DiagnosticEvent, EngineHealth, EngineId, EngineMode,
     GamingActionOutcome, GamingActionResult, HostState, HostStatusSnapshot, ManagerRuntimeState,
     OwnershipKind, PermissionSupport, RestartPolicy, RuntimeEngineDetails, SessionPermissions,
     SessionStatus, WindowsCapabilityReport,
+};
+use crate::network_failover::{
+    discover_windows_network_paths, ConnectionState, FailoverDecision, NetworkFailoverController,
+    NetworkPathCandidate, PathKind,
 };
 use crate::process::{
     read_powershell_launcher_state, redact_sensitive_text, AtomicStateStore, OwnershipRegistry,
     ProcessController,
 };
+use crate::stutter::{classify_stutter_events, StutterEvent, StutterHistory};
+use crate::telemetry::{collect_live_telemetry, HostTelemetrySample, CLIENT_TELEMETRY_UNAVAILABLE};
+use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_DIAGNOSTIC_EVENTS: usize = 128;
+
+/// Combined host telemetry, stutter events, and active profile advice.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GamingTelemetryReport {
+    pub sample: HostTelemetrySample,
+    pub detected_stutters: Vec<StutterEvent>,
+    pub recent_stutter_history: Vec<StutterEvent>,
+    pub recommended_profile: AdaptiveProfileRecommendation,
+}
 
 /// Coordinates engine lifecycle, session visibility, permissions, diagnostics, and emergency stop.
 pub struct HostManager {
@@ -31,6 +50,8 @@ pub struct HostManager {
     is_production_runtime: bool,
     registry: OwnershipRegistry,
     diagnostics: VecDeque<DiagnosticEvent>,
+    stutter_history: StutterHistory,
+    failover: NetworkFailoverController,
     process_ctrl: Box<dyn ProcessController>,
     capability_probe: Box<dyn CapabilityProbe>,
     pub gaming: GamingSunshineAdapter,
@@ -57,6 +78,8 @@ impl HostManager {
             is_production_runtime: false,
             registry: OwnershipRegistry::in_memory(),
             diagnostics: VecDeque::with_capacity(MAX_DIAGNOSTIC_EVENTS),
+            stutter_history: StutterHistory::with_capacity(128),
+            failover: NetworkFailoverController::default(),
             process_ctrl,
             capability_probe,
             gaming,
@@ -89,6 +112,8 @@ impl HostManager {
             is_production_runtime,
             registry,
             diagnostics: VecDeque::with_capacity(MAX_DIAGNOSTIC_EVENTS),
+            stutter_history: StutterHistory::with_capacity(128),
+            failover: NetworkFailoverController::default(),
             process_ctrl,
             capability_probe,
             gaming,
@@ -540,6 +565,128 @@ impl HostManager {
     pub fn gaming_health_raw(&self, lan_ip: Option<&str>) -> (EngineHealth, Option<u32>, bool) {
         self.gaming
             .check_health(self.process_ctrl.as_ref(), &self.registry, lan_ip)
+    }
+
+    /// Collects host gaming telemetry, classifies any detected bottlenecks, and returns adaptive profile advice.
+    pub fn get_gaming_telemetry(&mut self) -> GamingTelemetryReport {
+        let (sample, is_24ghz) = if self.is_production_runtime {
+            let caps = self.capability_probe.probe(self.state);
+            let is_24 = caps.wifi_band.as_deref().is_some_and(|b| b.contains("2.4"));
+            (collect_live_telemetry(self.process_ctrl.as_ref()), is_24)
+        } else {
+            let caps = self.capability_probe.probe(self.state);
+            let is_24 = caps.wifi_band.as_deref().is_some_and(|b| b.contains("2.4"));
+            let pids = self.process_ctrl.find_running_by_name("sunshine");
+            let now_ms = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as u64;
+            let sample = HostTelemetrySample {
+                timestamp_epoch_ms: now_ms,
+                cpu_total_pct: Some(18.0),
+                ram_used_mb: caps
+                    .total_memory_mb
+                    .saturating_sub(caps.available_memory_mb),
+                ram_total_mb: caps.total_memory_mb,
+                gpu_name: caps.gpu_name.clone(),
+                gpu_temp_c: Some(45.0),
+                gpu_util_pct: Some(25),
+                vram_util_pct: Some(20),
+                nvenc_encoder_util_pct: Some(10),
+                vram_used_mb: Some(1024),
+                vram_total_mb: caps.gpu_vram_mb,
+                vram_pressure_pct: Some(25.0),
+                gpu_clock_mhz: Some(1500),
+                gpu_power_w: Some(30.0),
+                game_rendered_fps: None,
+                stream_target_fps: Some(60),
+                stream_codec: Some("hevc_nvenc".to_string()),
+                stream_bitrate_kbps: Some(10_000),
+                stream_active_udp: false,
+                sunshine_pid: pids.first().copied(),
+                sunshine_running: !pids.is_empty(),
+                vb_cable_available: caps.vb_cable_status == CapabilityStatus::Available,
+                audio_fx_recommended: true,
+                controller_backend: caps.controller_backend_name.clone(),
+                controller_connected: None,
+                client_telemetry_status: CLIENT_TELEMETRY_UNAVAILABLE.to_string(),
+                notes: vec!["Synthetic test probe".to_string()],
+            };
+            (sample, is_24)
+        };
+
+        let detected = classify_stutter_events(&sample, None, None);
+        self.stutter_history.push_all(detected.clone());
+        let rec = recommend_gaming_profile(
+            GamingQualityPreset::Balanced,
+            &sample,
+            None,
+            is_24ghz,
+            false,
+        );
+        GamingTelemetryReport {
+            sample,
+            detected_stutters: detected,
+            recent_stutter_history: self.stutter_history.events(),
+            recommended_profile: rec,
+        }
+    }
+
+    /// Evaluates LAN, Ethernet, and Trusted VPN paths with anti-flapping hysteresis.
+    pub fn evaluate_network_paths(&mut self) -> FailoverDecision {
+        let now_secs = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs();
+        let caps_full = self.capability_probe.probe(self.state);
+        let is_24 = caps_full
+            .wifi_band
+            .as_deref()
+            .is_some_and(|b| b.contains("2.4"));
+        let candidates = if self.is_production_runtime {
+            discover_windows_network_paths(is_24)
+        } else {
+            caps_full
+                .active_lan_ip
+                .map(|ip| {
+                    vec![NetworkPathCandidate {
+                        id: format!("Wi-Fi:{ip}"),
+                        adapter_name: "Wi-Fi".to_string(),
+                        kind: PathKind::DirectLanWifi,
+                        ip_address: ip,
+                        network_profile: caps_full
+                            .firewall_profile
+                            .unwrap_or_else(|| "Unknown".to_string()),
+                        vpn_provider: None,
+                        nominal_link_mbps: Some(72.2),
+                        is_wifi_24ghz: is_24,
+                        sunshine_reachable: !self
+                            .process_ctrl
+                            .find_running_by_name("sunshine")
+                            .is_empty(),
+                    }]
+                })
+                .unwrap_or_default()
+        };
+
+        if candidates.is_empty() {
+            self.failover.state = ConnectionState::ConnectionFailed;
+        }
+        self.failover.evaluate(&candidates, &[], now_secs)
+    }
+
+    /// Generates hardware-aware Gaming profile recommendation without mutating Sunshine config.
+    pub fn recommend_profile(
+        &mut self,
+        preset: GamingQualityPreset,
+    ) -> AdaptiveProfileRecommendation {
+        let report = self.get_gaming_telemetry();
+        let caps_full = self.capability_probe.probe(self.state);
+        let is_24ghz = caps_full
+            .wifi_band
+            .as_deref()
+            .is_some_and(|b| b.contains("2.4"));
+        recommend_gaming_profile(preset, &report.sample, None, is_24ghz, false)
     }
 
     fn record_failure(&mut self, msg: &str) {

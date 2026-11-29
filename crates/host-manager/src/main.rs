@@ -1,8 +1,8 @@
 //! CLI entrypoint and Thin Native IPC Client for `nexadesk-host-manager`.
 
 use nexadesk_host_manager::{
-    AtomicStateStore, DesktopNexaAdapter, ErrorCode, GamingSunshineAdapter, HostManager,
-    IpcCommand, OsProcessController, WindowsCapabilityProbe, WINDOWS_PIPE_NAME,
+    AtomicStateStore, DesktopNexaAdapter, ErrorCode, GamingQualityPreset, GamingSunshineAdapter,
+    HostManager, IpcCommand, OsProcessController, WindowsCapabilityProbe, WINDOWS_PIPE_NAME,
     WINDOWS_RUNTIME_MUTEX_NAME,
 };
 
@@ -78,6 +78,9 @@ fn print_help() {
            --desktop-status        Report honest conditional Desktop mode limits\n  \
            --start-desktop         Returns explicit NOT_IMPLEMENTED until Desktop HDR/audio fixes land\n  \
            --stop-desktop          Returns explicit NOT_IMPLEMENTED\n  \
+           --telemetry             Collect live GPU/VRAM/NVENC/CPU/audio telemetry & stutter events\n  \
+           --network-paths         Discover LAN/Ethernet/VPN paths and evaluate failover state\n  \
+           --recommend-profile [p] Recommend adaptive settings (quality|balanced|smooth|low-latency)\n  \
            --session-status        Query current session permissions and indicator state\n  \
            --emergency-disconnect  Stop NexaDesk-managed active sessions safely\n  \
            --shutdown-manager      Gracefully stop the --serve runtime without killing active games"
@@ -133,6 +136,27 @@ fn main() {
         Some("--start-desktop") => std::process::exit(run_ipc_cli(IpcCommand::StartDesktop, false)),
         #[cfg(windows)]
         Some("--stop-desktop") => std::process::exit(run_ipc_cli(IpcCommand::StopDesktop, false)),
+        #[cfg(windows)]
+        Some("--telemetry") => {
+            std::process::exit(run_ipc_cli(IpcCommand::GetGamingTelemetry, false))
+        }
+        #[cfg(windows)]
+        Some("--network-paths") => {
+            std::process::exit(run_ipc_cli(IpcCommand::GetNetworkPaths, false))
+        }
+        #[cfg(windows)]
+        Some("--recommend-profile") => {
+            let preset = match args.get(1).map(|s| s.to_ascii_lowercase()).as_deref() {
+                Some("quality") => GamingQualityPreset::Quality,
+                Some("smooth") => GamingQualityPreset::SmoothGameplay,
+                Some("low-latency") => GamingQualityPreset::LowLatency,
+                _ => GamingQualityPreset::Balanced,
+            };
+            std::process::exit(run_ipc_cli(
+                IpcCommand::RecommendGamingProfile(preset),
+                false,
+            ))
+        }
         #[cfg(windows)]
         Some("--session-status") => {
             std::process::exit(run_ipc_cli(IpcCommand::GetSessionStatus, false))

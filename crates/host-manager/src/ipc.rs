@@ -3,6 +3,7 @@
 //! single-instance server mutex protection, and a strict command allowlist.
 
 use crate::error::{ErrorCode, HostError};
+use crate::gaming_profiles::GamingQualityPreset;
 use crate::manager::HostManager;
 use crate::model::{ManagerRuntimeState, SessionPermissions};
 use serde::{Deserialize, Serialize};
@@ -24,6 +25,9 @@ pub enum IpcCommand {
     GetDesktopStatus,
     StartDesktop,
     StopDesktop,
+    GetGamingTelemetry,
+    GetNetworkPaths,
+    RecommendGamingProfile(GamingQualityPreset),
     GetSessionStatus,
     SetSessionPermissions(SessionPermissions),
     EmergencyDisconnect,
@@ -166,6 +170,15 @@ fn dispatch_command(req: IpcRequest, manager: &mut HostManager) -> IpcResponse {
         IpcCommand::StopDesktop => manager
             .stop_desktop()
             .and_then(|v| serde_json::to_value(v).map_err(ser_err)),
+        IpcCommand::GetGamingTelemetry => {
+            serde_json::to_value(manager.get_gaming_telemetry()).map_err(ser_err)
+        }
+        IpcCommand::GetNetworkPaths => {
+            serde_json::to_value(manager.evaluate_network_paths()).map_err(ser_err)
+        }
+        IpcCommand::RecommendGamingProfile(preset) => {
+            serde_json::to_value(manager.recommend_profile(preset)).map_err(ser_err)
+        }
         IpcCommand::GetSessionStatus => {
             serde_json::to_value(manager.get_session_status()).map_err(ser_err)
         }
