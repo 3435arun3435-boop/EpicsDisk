@@ -1,0 +1,21 @@
+# Host Test Log
+
+- Date/time:
+- Tester:
+- Device model:
+- OS edition/version/build:
+- CPU/GPU:
+- Engine and version:
+- Upstream commit SHA:
+- Host mode (Desktop/Gaming):
+- Test ID:
+- Preconditions:
+- Steps:
+- Expected result:
+- Actual result:
+- Status (PASS/FAIL/BLOCKED/NOT RUN/UNSUPPORTED):
+- Permission state:
+- Encoder/audio backend:
+- Session evidence path:
+- Logs path (sanitized):
+- Known limitation:

@@ -1,0 +1,43 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://nexadesk.example/schemas/host-capability-manifest.schema.json",
+  "title": "NexaDesk Host Capability Manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "platform", "os_version", "architecture", "host_state", "engines", "permissions", "limitations"],
+  "properties": {
+    "schema_version": { "type": "string" },
+    "platform": { "enum": ["windows", "macos"] },
+    "os_version": { "type": "string" },
+    "architecture": { "type": "string" },
+    "host_state": { "enum": ["stopped", "starting", "awaiting_permission", "ready", "session_active", "stopping", "failed", "unsupported"] },
+    "engines": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["engine_id", "version", "upstream_commit", "mode", "available"],
+        "properties": {
+          "engine_id": { "enum": ["rustdesk", "sunshine", "other"] },
+          "version": { "type": "string" },
+          "upstream_commit": { "type": "string" },
+          "mode": { "enum": ["desktop", "gaming"] },
+          "available": { "type": "boolean" },
+          "health": { "enum": ["unknown", "healthy", "unhealthy", "not_running"] },
+          "capture": { "type": "array", "items": { "enum": ["display", "window", "application"] } },
+          "audio": { "type": "array", "items": { "enum": ["system", "microphone"] } },
+          "encoder_backends": { "type": "array", "items": { "type": "string" } },
+          "input": { "type": "array", "items": { "enum": ["keyboard", "mouse", "virtual_gamepad"] } },
+          "virtual_gamepad_backend": { "type": ["string", "null"] },
+          "virtual_gamepad_license_status": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "permissions": {
+      "type": "object",
+      "additionalProperties": { "enum": ["granted", "denied", "not_determined", "not_required", "unsupported", "unknown"] }
+    },
+    "display_count": { "type": ["integer", "null"], "minimum": 0 },
+    "limitations": { "type": "array", "items": { "type": "string" } }
+  }
+}
