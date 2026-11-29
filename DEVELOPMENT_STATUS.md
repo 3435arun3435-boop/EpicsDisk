@@ -1,8 +1,8 @@
 # Development Status
 
 **Project:** NexaDesk (working title; active GitHub development remote: `https://github.com/3435arun3435-boop/EpicsDisk.git`; planned public product slug: `nexadesk-personal-control`)  
-**Current phase:** Phase 2 — Open-Source Engine Audit & Proof of Concept Closeout (`phase-2/final-poc-closeout` branch from `phase-2/engine-poc` `0145b3a`; Phase 1 closed on `main`)  
-**Status:** Phase 2 Closeout recorded honestly (`Security Hardening` & `Gaming LAN Video + PAD-02 USB OTG Gamepad + PAD-07`: **`PASS`**; `Audio Stability` A/B + 3 reconnects diagnostic: **`PARTIAL`** — `Audio FX ON` @ `10 Mbps` reduced drops `290 -> 57`, 20-min sustain listening pending; `Desktop LAN Browser Viewer` `dollarkillerx/NexaDesk`: **`PARTIAL`** — SDR live `2.2-194.6 Mbps`, HDR `gpu.rs` black screen `76 Kbps` root-caused, no browser audio, hard mobile mouse; `macOS`: **Formally Deferred**; `PAD-01/03/04/08..10`: `BLOCKED`/`NOT RUN`). **Phase 3 code implementation has not started.**  
+**Current phase:** Phase 3 — Native Host Manager Implementation (`phase-3/native-host-manager`, branched from frozen Phase 2 tag `phase-2-frozen-2026-11-29` @ `10bcb2c`; Phase 1 closed on `main`)  
+**Status:** Phase 2 formally **FROZEN** (`phase-2-frozen-2026-11-29`, [PHASE_2_FINAL_FREEZE.md](docs/releases/PHASE_2_FINAL_FREEZE.md)). Phase 3 native Rust implementation has begun in `crates/host-manager/` (`nexadesk-host-manager`): Common Host Manager, Current-User Named Pipe ACL IPC (`\\.\pipe\nexadesk-host-manager`), Read-Only Windows 11 Capability Probes (`--capabilities`), Gaming (`Sunshine`) & Conditional Desktop (`nexa-agent`) adapter contracts, session permission enforcement honesty, and `6/6` Rust tests passed (`0.40s`) alongside live Windows 11 CLI probes (`--status`/`--capabilities`) and preserved One-Click PowerShell launcher (`Check-NexaDesk-Gaming.ps1`). Remaining Phase 3 items: Desktop HDR tone-mapping/audio fixes, `Alia5/VIIPER` production prototype, WAN-disconnect test, 20-min audio listen; `macOS` remains **DEFERRED**.  
 **Last updated:** 2026-11-29
 
 ## Completed in Phase 1

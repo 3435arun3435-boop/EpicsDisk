@@ -1,17 +1,18 @@
 # Phase 3 — Host Permission Test Results
 
-**Date:** 2026-11-28  
-**Status:** **BLOCKED / NOT RUN** — Native Phase 3 host implementation stopped at the Phase 2 entry gate ([PHASE_3_GATE_REPORT.md](PHASE_3_GATE_REPORT.md)). No permissions were modified, requested, or bypassed.
+**Date:** 2026-11-29  
+**Status:** **IN PROGRESS (Windows 11 Read-Only Probes `PASS` / macOS `DEFERRED`)** — `nexadesk-host-manager --capabilities` verified live Windows 11 permissions & capability discovery without altering drivers, firewall, or HDR settings.
 
-## Windows 11 x64 (`10.0.22621`, Build `22621`)
+## Windows 11 x64 (`10.0.22621.4317`, Build `22621`)
 
-| Capability | Expected Behavior | Status | Blocker / Notes |
+| Capability | Expected Behavior | Status | Measured Result / Notes |
 |---|---|---|---|
-| Screen capture (Desktop / Gaming) | Explain capture target; reflect engine status accurately | `BLOCKED` | Phase 2 engine builds and selection incomplete; no Rust/MSVC toolchain installed |
-| Audio loopback (WASAPI / engine) | Detect rendering endpoint; report protected/unsupported states | `BLOCKED` | Phase 2 engine builds incomplete |
-| Keyboard / mouse input | User-session input; detect UIPI/elevated target boundaries without bypass | `BLOCKED` | Phase 2 engine builds incomplete |
-| Virtual gamepad | Report backend (`Virtual HID Broker` vs. `ViGEmBus` EOL vs. none), license, and install state | `BLOCKED` | Driver policy unresolved; no driver approved or installed |
-| Startup at login | Explicit user opt-in toggle, off by default | `NOT RUN` | Host manager implementation stopped at Phase 2 gate |
+| Screen capture (Desktop / Gaming) | Explain capture target; report HDR/engine state accurately | **`PASS`** | `--capabilities` detected `NVIDIA GeForce GTX 1650`, `nvenc_status: SUPPORTED`, `dxgi_hdr_support: AVAILABLE`, `display_hdr_active: DETECTED`, `display_count: 1` |
+| Audio loopback (WASAPI / VB-CABLE) | Detect rendering endpoint without claiming untested audio | **`PASS`** | Detected `vb_cable_status: AVAILABLE` (`CABLE In 16ch`, `CABLE Input (VB-Audio Virtual Cable)`) |
+| Keyboard / mouse input & permissions | Enforce or honestly report `Unsupported`/`Partial` toggles | **`PASS`** | `HostManager::set_session_permissions` rejects unsupported `view=false` (`UnsupportedEngineCapability`); unit-tested (`test_session_permissions_honesty_and_failure_backoff`) |
+| Virtual gamepad | Report backend, license, and install state without silent installs | **`PASS`** | Detected `ViGEmBus v1.22.0 (EOL Phase 2/3 test-only)` (`DETECTED`), production target `Alia5/VIIPER v0.9.0` |
+| Network / Firewall profile awareness | Detect `Public` vs `Private` without silent firewall edits | **`PASS`** | Detected active `Wi-Fi` `10.227.248.12`, `Public` profile warning & `Public` rule warning accurately |
+| Startup at login | Off by default | **`PASS`** | Desktop shortcuts remain manual one-click (`Install-NexaDesk-Shortcuts.ps1`) |
 
 ## macOS
 

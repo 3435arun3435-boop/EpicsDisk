@@ -1,12 +1,12 @@
 # NexaDesk — Master Progress, Error/Fix Playbook & Continuation Plan (Phases 1–7)
 
 **Date:** 2026-11-29  
-**Active Branch:** `phase-2/final-poc-closeout` (from `phase-2/engine-poc` `0145b3a`; remote: `https://github.com/3435arun3435-boop/EpicsDisk.git`)  
-**Other Preserved Branches:** `main` (`6af6d4e`, closed Phase 1), `phase-2/engine-poc` (`0145b3a`), and `phase-3/gate-and-contracts` (`6f62614`, Phase 3 static entry gate & contracts)  
-**Overall Engineering Progress (Estimate across 7 Phases):** **~30%** *(Phase 1 `100%`, Phase 2 Closeout recorded with honest `PARTIAL`/`PASS`/`DEFERRED` results, Phase 3 `~10%` static specs / `0%` native code, Phases 4–7 `0%` implementation / spec & compliance baseline only)*
+**Active Branch:** `phase-3/native-host-manager` (from frozen Phase 2 tag `phase-2-frozen-2026-11-29` @ `10bcb2c`; remote: `https://github.com/3435arun3435-boop/EpicsDisk.git`)  
+**Other Preserved Branches:** `main` (`6af6d4e`, closed Phase 1), `phase-2/engine-poc` (`0145b3a`), `phase-2/final-poc-closeout` (`10bcb2c`, **FROZEN**), and `phase-3/gate-and-contracts` (`6f62614`)  
+**Overall Engineering Progress (Estimate across 7 Phases):** **~35%** *(Phase 1 `100%`, Phase 2 **FROZEN** at `10bcb2c`, Phase 3 `~35%` — Common Rust Host Manager, Named Pipe IPC, read-only Windows capability probes, Gaming & Desktop adapter contracts implemented & tested (`6/6`); Desktop HDR/audio fixes & `Alia5/VIIPER` pending, Phases 4–7 `0%` implementation)*
 
 > [!NOTE]
-> Custom NexaDesk application source directories (`apps/`, `crates/`, `platform/`) intentionally hold `0` NexaDesk source-code files right now. Project governance requires closing Phase 2 engine builds, real LAN/hardware proof-of-concepts, and `ADR-0003` engine selection before writing NexaDesk host/client integration code in Phase 3.
+> `crates/host-manager/` now contains the Phase 3 Common Rust Host Manager foundation (`6/6` automated tests passed). `apps/` and `platform/` application frontends intentionally await Phase 3 Windows adapter completion and Phase 4 kickoff.
 
 ---
 
@@ -49,19 +49,14 @@
 
 ---
 
-### Phase 3 — Host Development (`~10%` Specs / `0%` Code on `phase-3/gate-and-contracts`)
-- **Done:** Static specs, permission matrix, lifecycle/IPC contracts, and Windows host preflight staged on `phase-3/gate-and-contracts` (`6f62614`, halted cleanly at entry gate).
-- **10-Point Phase 3 Readiness Plan (Ready After Phase 2 Closeout Merge Approval — Do Not Implement Until Approved):**
-  1. Rebase/sync `phase-3/gate-and-contracts` onto approved Phase 2 closeout baseline (`ADR-0003` Conditional terms).
-  2. Build common Rust Host Manager (`crates/`) supervising Desktop & Gaming child engines over strict localhost/named-pipe IPC boundaries (preserving `AGPL-3.0` / `GPL-3.0` isolation).
-  3. Implement startup Windows capability probes (`DXGI` HDR/SDR format check, `GTX 1650` NVENC, `VB-CABLE`/`WASAPI` audio sink, `ViGEmBus` vs. `Alia5/VIIPER` driver readiness).
-  4. Enforce secure network binding (`Private`/`LocalSubnet` profiles, localhost-only management UIs, TLS cert pinning/display, explicit firewall consent helper).
-  5. Integrate live session indicator, host consent/permission enforcement (`view-only`, input, audio), and 1-click emergency disconnect/kill switch.
-  6. Patch Desktop capture pipeline (`nexa-media` `gpu.rs` `R16G16B16A16_FLOAT` -> BGRA / ACES tone-mapping or Sunshine-style shader conversion) so Windows HDR never renders a black desktop screen.
-  7. Add Desktop Mode host->client audio pipeline (WASAPI/Opus) or finalize `RustDesk` IPC adapter behind `NexaDesk` contracts to eliminate silent browser `<video muted>`.
-  8. Add relative trackpad / virtual mouse acceleration and keyboard shortcuts for mobile Desktop control (`DESK-02`, `DESK-05..06`).
-  9. Migrate Phase 2 gaming audio defaults (`Audio FX ON` adaptive buffering, `1080p`, `Balanced`, `10 Mbps` 2.4 GHz Wi-Fi guidance + USB tethering auto-detection) and begin `Alia5/VIIPER` (`127.0.0.1`) controller backend prototype.
-  10. Validate `phase-3` host unit/integration tests + live Windows 11 -> `moto g34 5G` verification (keeping `macOS` deferred) before entering Phase 4 client development.
+### Phase 3 — Host Development (`~35%` In Progress on `phase-3/native-host-manager`)
+- **Done:** Ported `phase-3/gate-and-contracts` specifications onto frozen Phase 2 tag `phase-2-frozen-2026-11-29`; implemented `crates/host-manager/` (`HostManager` state machine, Current-User Named Pipe ACL IPC, read-only Windows capability probes, `GamingSunshineAdapter`, `DesktopNexaAdapter`, `6/6` passing tests, live Windows `--status`/`--capabilities` probes, and preserved PowerShell One-Click launcher fallback).
+- **Remaining in Phase 3 (Continue on `phase-3/native-host-manager`):**
+  1. Patch Desktop capture pipeline (`nexa-media` `gpu.rs` `R16G16B16A16_FLOAT` -> BGRA / ACES tone-mapping or finalize `RustDesk` IPC adapter behind `NexaDesk` contracts).
+  2. Add Desktop Mode host->client audio pipeline (WASAPI/Opus) and mobile touch-trackpad ergonomics (`DESK-02`, `DESK-05..06`).
+  3. Prototype `Alia5/VIIPER` (`127.0.0.1` loopback USBIP) production controller backend replacing EOL `ViGEmBus`.
+  4. Build persistent Windows Host Manager tray/UI shell consuming `\\.\pipe\nexadesk-host-manager`.
+  5. Complete WAN-disconnected LAN test + 20-minute sustained audio listening verification on `moto g34 5G` before entering Phase 4 client development (`macOS` remains formally **DEFERRED**).
 
 ---
 

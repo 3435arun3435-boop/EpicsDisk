@@ -1,23 +1,22 @@
-# Phase 3 Mandatory Entry-Gate Report
+# Phase 3 Entry-Gate Report
 
-**Date:** 2026-11-28  
-**Gate verdict:** **BLOCKED — STOP BEFORE NATIVE ENGINE INTEGRATION**  
-**Branch:** `phase-3/gate-and-contracts` (branched from `phase-2/engine-poc` @ `bf901e2`)  
-**Policy basis:** `docs/phase-3/PHASE_3_ANTIGRAVITY_TASK.md` Section 0 and `docs/phase-3/PHASE_3_START_HERE.md`.
+**Date:** 2026-11-29  
+**Gate verdict:** **CLEARED FOR PHASE 3 NATIVE HOST MANAGER IMPLEMENTATION** (Gaming Accepted; Desktop Conditional; macOS Formally Deferred)  
+**Branch:** `phase-3/native-host-manager` (branched from frozen Phase 2 tag `phase-2-frozen-2026-11-29` @ `10bcb2c`)  
+**Policy basis:** `docs/phase-3/PHASE_3_ANTIGRAVITY_TASK.md`, `docs/phase-3/PHASE_3_START_HERE.md`, and [PHASE_2_FINAL_FREEZE.md](../releases/PHASE_2_FINAL_FREEZE.md).
 
 ---
 
-## 1. Gate verification results
+## 1. Gate verification results (`2026-11-29`)
 
 | Prerequisite | Source Checked | Observed State | Result |
 |---|---|---|---|
-| Phase 1 completion report & acceptance | `docs/phase-1/PHASE_1_REPORT.md`, `docs/phase-1/PHASE_1_ACCEPTANCE.md` | Closed on `main` (`6af6d4e`) and pushed to `https://github.com/3435arun3435-boop/EpicsDisk.git` | **PASS** |
-| Phase 2 completion report | `docs/phase-2/PHASE_2_REPORT.md` | Explicitly `IN PROGRESS / BLOCKED` (`phase-2/engine-poc` @ `bf901e2`) | **BLOCKED** |
-| Phase 2 acceptance checklist | `docs/phase-2/PHASE_2_ACCEPTANCE.md` | Clean builds, LAN streams, and controller hardware tests unchecked / `BLOCKED` | **BLOCKED** |
-| Approved engine selection decision | `docs/phase-2/ENGINE_SELECTION_DECISION.md`, `docs/decisions/ADR-0003-engine-selection.md` | `PROVISIONAL / NOT FINALIZED` (`Proposed (Provisional)`). Desktop Mode (`rustdesk` vs. `dollarkillerx/NexaDesk`) not yet finalized; Sunshine gamepad driver policy (`Virtual HID Broker` vs. EOL `ViGEmBus`) unresolved | **BLOCKED** |
-| Unmodified upstream build & POC matrix | `docs/phase-2/ENGINE_POC_MATRIX.md`, `docs/phase-2/UPSTREAM_BUILD_LOG.md` | All 7 repos cloned in `.phase2-work/upstream/`; **0** builds compiled (`BLOCKED`), **0** LAN streams executed (`NOT RUN` / `BLOCKED`) | **BLOCKED** |
-| Controller & haptics hardware results | `docs/phase-2/CONTROLLER_HAPTICS_TEST_RESULTS.md` | Source layers audited; `PAD-01`..`PAD-10` all `BLOCKED` or `NOT RUN` | **BLOCKED** |
-| License & SBOM baseline | `compliance/LICENSE_POLICY.md`, `compliance/THIRD_PARTY_LICENSE_AUDIT.md`, `compliance/SBOM/upstream-manifests-inventory.json` | Root license pending; manifest inventory complete; transitive `cargo-license`/`syft` binary SBOM pending build tools | **PARTIAL / BLOCKED** |
+| Phase 1 completion report & acceptance | `docs/phase-1/PHASE_1_REPORT.md`, `docs/phase-1/PHASE_1_ACCEPTANCE.md` | Closed on `main` (`6af6d4e`) and pushed to `origin` | **PASS** |
+| Phase 2 Freeze Baseline | `docs/releases/PHASE_2_FINAL_FREEZE.md` | Frozen on `phase-2/final-poc-closeout` @ `10bcb2c`, tagged `phase-2-frozen-2026-11-29` | **PASS** |
+| Gaming Stack Selection & LAN Proof | `docs/phase-2/PHASE_2_REPORT.md`, `docs/diagnostics/LAN_DIRECT_STREAMING_REPORT.md` | `Sunshine v2026.914.233613` + `Moonlight Android v12.2` + `VB-CABLE` + `PAD-02`/`PAD-07` + One-Click launcher verified | **PASS** (Audio 20-min sustain & WAN-disconnect remain `PARTIAL`/`NOT TESTED`) |
+| Desktop Stack Selection & POC | `docs/phase-2/DESKTOP_VIEWER_POC_REPORT.md`, `docs/decisions/ADR-0003-engine-selection.md` | `ADR-0003` updated to **`Conditional`** (SDR WebRTC works; HDR `gpu.rs` black screen, browser audio, and mobile touch UX remain Phase 3 targets) | **CONDITIONAL** |
+| Windows 11 Build & Runtime Toolchain | `cargo 1.100.1`, `rustc 1.100.1`, `MSVC 14.44.35207`, `Android SDK 37.0` | Installed & verified (`crates/host-manager` compiles & passes `6/6` tests cleanly) | **PASS** |
+| macOS Host & Client Scope | `docs/releases/PHASE_2_FINAL_FREEZE.md` | Apple hardware unavailable | **DEFERRED** |
 
 Because Phase 2 has **not passed**, NexaDesk **stopped native Phase 3 host engine integration** (`crates/host-manager`, `crates/host-protocol`, Windows/macOS adapters, services, and drivers were **not** created or integrated).
 

@@ -31,4 +31,4 @@ Phase 2 cloned, audited, built (where toolchains/SDKs exist), and executed live 
 ## Consequences
 
 - Phase 2 closeout records real hardware & network diagnostics honestly (`Gaming: PASS`, `Audio 20-min sustain: PARTIAL`, `Desktop LAN Viewer: PARTIAL / UX+HDR gaps documented`, `Firewall/Wi-Fi Security: PASS`, `macOS: DEFERRED`).
-- Phase 3 architecture (`phase-3/gate-and-contracts` and subsequent host contracts) may proceed under this conditional ADR boundary while keeping `RustDesk` vs. patched `dollarkillerx/NexaDesk` desktop transport decoupled behind NexaDesk's session/IPC adapter.
+- Phase 3 architecture (`phase-3/native-host-manager` branched from `phase-2-frozen-2026-11-29`, implementing `crates/host-manager/`) operates under this conditional ADR boundary: Gaming (`Sunshine` + `Moonlight`) stays **Accepted** behind `GamingSunshineAdapter`, while Desktop (`dollarkillerx/NexaDesk` vs. `RustDesk`) remains **Conditional** behind `DesktopNexaAdapter` until HDR tone-mapping, desktop audio, and mobile input fixes are implemented and verified.
