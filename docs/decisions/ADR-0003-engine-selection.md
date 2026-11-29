@@ -1,28 +1,34 @@
-# ADR-0003: Phase 2 Provisional Engine Selection & Integration Boundaries
+# ADR-0003: Phase 2 Engine Selection, Live POC Findings & Integration Boundaries
 
-- **Status:** **Proposed (Provisional)** — Final approval blocked pending Phase 2 clean builds, LAN stream tests, physical controller tests, and Sunshine virtual-gamepad driver resolution.
-- **Date:** 2026-11-28
-- **Related:** `ADR-0001`, `ADR-0002`, `docs/phase-2/ENGINE_COMPATIBILITY_REPORT.md`, `docs/phase-2/ENGINE_SELECTION_DECISION.md`, `compliance/THIRD_PARTY_LICENSE_AUDIT.md`
+- **Status:** **Conditional** — Gaming Stack (`Sunshine` + `Moonlight`) Accepted; Desktop Engine (`dollarkillerx/NexaDesk` vs. `RustDesk`) **Conditional / Deferred to Phase 3 Design Fixes**
+- **Date:** 2026-11-29
+- **Related:** `ADR-0001`, `ADR-0002`, `docs/phase-2/ENGINE_COMPATIBILITY_REPORT.md`, `docs/phase-2/ENGINE_SELECTION_DECISION.md`, `docs/phase-2/AUDIO_STABILITY_REPORT.md`, `docs/phase-2/DESKTOP_VIEWER_POC_REPORT.md`, `compliance/THIRD_PARTY_LICENSE_AUDIT.md`
 
 ## Context
 
-Phase 2 cloned and audited all 7 unmodified upstream candidates (`dollarkillerx/NexaDesk`, `rustdesk/rustdesk`, `rustdesk/rustdesk-server`, `SunshineStream/Sunshine`, `moonlight-stream/moonlight-android`, `moonlight-stream/moonlight-qt`, `libsdl-org/SDL`) at exact commits. Local clean builds and live device streaming tests are currently `BLOCKED` on this Windows 11 host due to missing compilers/SDKs, absent physical test hardware (Android phone, Mac, physical controllers), and unapproved host driver installation.
+Phase 2 cloned, audited, built (where toolchains/SDKs exist), and executed live Windows 11 Pro -> `moto g34 5G` (Android 15) tests across the Gaming and Desktop POC stacks. `macOS` Host and `MacBook` Client hardware remain unavailable and are formally **DEFERRED**. Live testing exposed key operational evidence:
 
-## Provisional Decision
+1. **Gaming Mode (`Sunshine v2026.914.233613` + `moonlight-android v12.2` + `VB-CABLE` + Phase 2 test-only `ViGEmBus v1.22.0` + `SDL3`):**
+   - Verified live `1080p @ 60 fps` `hevc_nvenc` streaming (including automatic tone-mapping when Windows HDR `DXGI_FORMAT_R16G16B16A16_FLOAT` is enabled to SDR Rec. 709 for non-HDR mobile displays), Opus 48 kHz stereo audio over `VB-CABLE` virtual sink, and USB OTG XInput gamepad passthrough (`PAD-02` PASS).
+   - Diagnosed intermittent Wi-Fi audio drops: Moonlight Android's default `Audio FX = OFF` sets `PERFORMANCE_MODE_LOW_LATENCY` (`1920` bytes = `10 ms`), triggering `290` buffer drops in ~20s against `40-299 ms` 2.4 GHz Wi-Fi jitter. Enabling `Audio FX = ON` disables low-latency (`1920 false`, `AudioFlinger` `FrmCnt=3848` = `80 ms`) and reduced drops (`57` mostly during startup/bursts at `10 Mbps`), though a continuous 20-minute human listening confirmation (`AUDIO STABILITY`) remains `PARTIAL` / pending user sign-off.
+2. **Desktop Mode (`dollarkillerx/NexaDesk v0.1.48` vs. `RustDesk`):**
+   - `dollarkillerx/NexaDesk` built cleanly in Rust (`NexaDesk.exe` NativeAOT + `nexa-agent.exe`) and connected over LAN TLS (`10.227.248.12:19443`) to `moto g34 5G` Chrome WebRTC (`2.2-194.6 Mbps @ ~58 fps` in SDR), but **failed on Windows HDR** (`capture.rs:205` captures `R16G16B16A16_FLOAT` while `gpu.rs:326-390` allocates `DXGI_FORMAT_B8G8R8A8_UNORM`, causing D3D11 `CopyResource` to encode `76.0 Kbps` solid black frames), has **no browser audio** (`<video muted>`), and offers **poor mobile touch-mouse ergonomics**.
+   - `rustdesk/rustdesk` clean build stayed `BLOCKED` on deferred `vcpkg` / `Flutter` / `LLVM` SDKs (`rustdesk-server` OSS built & passed loopback smoke).
+
+## Decision
 
 1. **Maintain strict engine separation & process/IPC boundaries:**
-   - Because Desktop Mode candidates use `AGPL-3.0` / `AGPL-3.0-or-later` and Gaming Mode engines use `GPL-3.0`, NexaDesk will integrate upstream engines behind process/IPC boundaries or separate native client packages rather than statically linking incompatible copyleft engines into one monolithic binary.
-2. **Desktop Mode (Final selection deferred until build & LAN proof):**
-   - Compare unmodified `rustdesk/rustdesk` (`1210eb29`) vs. `dollarkillerx/NexaDesk` (`1aec0cbb`) on live Windows 11 + Android/macOS hardware once toolchains are installed.
-   - `dollarkillerx/NexaDesk` offers a clean Rust + C ABI (`crates/nexa-client/src/abi.rs`) and QUIC/FEC architecture, but currently lacks a native Android client (browser-only without audio) and Windows `SYSTEM` service / HEVC decode maturity. `rustdesk/rustdesk` provides Windows service/UAC support and native Android Flutter parity, at the cost of a heavier build graph (`61` git forks + `vcpkg` + Flutter).
-3. **Gaming Mode (Provisional, subject to virtual gamepad driver policy):**
-   - Retain `SunshineStream/Sunshine` (`738edb64`) + `moonlight-android` (`b48494cb`) + `moonlight-qt` (`a85f933e`) as the provisional Gaming Mode baseline.
-   - Do **not** make paid `Virtual HID Broker` (`libvirtualhid`, LizardByte Source-Available License) or end-of-life `ViGEmBus` a silent/mandatory dependency. Require explicit user disclosure and policy resolution before claiming Gaming Mode controller passthrough as supported.
-4. **Controller Abstraction:**
-   - Adopt `SDL3` (`Zlib`) + runtime capability probing (`SDL_GetGamepadProperties()`, `SDL_GetRealGamepadType()`) on desktop clients alongside Android `InputDevice` / `VibratorManager` (Moonlight path) and Apple `GameController` / `CoreHaptics` (`GCController.haptics`) on macOS.
+   - Because Desktop candidates use `AGPL-3.0` / `AGPL-3.0-or-later` and Gaming engines use `GPL-3.0`, NexaDesk will keep engines isolated behind process/IPC boundaries and separate runtime processes rather than statically linking incompatible copyleft code.
+2. **Gaming Mode — Accepted (`Sunshine` + `Moonlight` + `SDL3`, with `Alia5/VIIPER` target for Phase 3/5):**
+   - Retain `SunshineStream/Sunshine` (`GPL-3.0-only`) + `moonlight-stream/moonlight-android` / `moonlight-qt` (`GPL-3.0`) + `libsdl-org/SDL` (`Zlib`) as the Gaming Mode foundation.
+   - Recommend `Audio FX = ON`, `Balanced` pacing, `1080p`, and `10 Mbps` on 2.4 GHz Wi-Fi for Android clients.
+   - Keep `ViGEmBus v1.22.0` (`BSD-3-Clause`, EOL) strictly as a Phase 2 test-only driver; migrate production virtual gamepad support to `Alia5/VIIPER` (`v0.9.0`, loopback-only `127.0.0.1`) in Phase 3/5 without making paid `Virtual HID Broker` (`libvirtualhid`) a silent dependency.
+3. **Desktop Mode — Conditional (DO NOT stamp full acceptance without Phase 3 fixes):**
+   - Browser-only `dollarkillerx/NexaDesk` cannot ship unmodified as the final Desktop client until Phase 3 resolves: (a) DXGI HDR `R16G16B16A16_FLOAT` -> BGRA tone-mapping/conversion in `gpu.rs`, (b) host->client desktop audio transport, and (c) usable touch/relative/trackpad mobile controls (or re-evaluates native `RustDesk` / dedicated Flutter/native viewer once disk/SDK budget is allocated).
+4. **Controller Abstraction & macOS Deferral:**
+   - Adopt `SDL3` (`Zlib`) + runtime capability probing on desktop; `macOS` Host and `MacBook` Client remain formally **DEFERRED** until Apple hardware is available.
 
 ## Consequences
 
-- Phase 2 remains open (`BLOCKED`) until real builds and LAN/hardware tests populate `ENGINE_POC_MATRIX.md` and `CONTROLLER_HAPTICS_TEST_RESULTS.md`.
-- Once verified, this ADR must be updated to `Accepted` (or revised if real builds expose blockers in either candidate).
-- Phase 3 host integration must **not** begin until this ADR is finalized.
+- Phase 2 closeout records real hardware & network diagnostics honestly (`Gaming: PASS`, `Audio 20-min sustain: PARTIAL`, `Desktop LAN Viewer: PARTIAL / UX+HDR gaps documented`, `Firewall/Wi-Fi Security: PASS`, `macOS: DEFERRED`).
+- Phase 3 architecture (`phase-3/gate-and-contracts` and subsequent host contracts) may proceed under this conditional ADR boundary while keeping `RustDesk` vs. patched `dollarkillerx/NexaDesk` desktop transport decoupled behind NexaDesk's session/IPC adapter.

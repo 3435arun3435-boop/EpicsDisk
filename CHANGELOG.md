@@ -4,6 +4,12 @@ All notable NexaDesk changes are recorded here. Entries describe committed, revi
 
 ## [Unreleased]
 
+### Added — 2026-11-29 (Phase 2 closeout: audio stability A/B, Desktop LAN POC, firewall/WPA2 security & docs)
+- **Audio Stability Diagnostic (`PARTIAL` — `docs/phase-2/AUDIO_STABILITY_REPORT.md`):** Verified 0 Windows WASAPI/`VB-CABLE` host errors; measured 2.4 GHz Wi-Fi latency spikes (`40-299 ms` vs USB RNDIS `1-3 ms`), disabled USB selective suspend (`RTL8188ETV`), and ran Profile A vs Profile B (`Audio FX OFF` `10 ms` `1920 true` = `290` drops vs `Audio FX ON` `80 ms` `FrmCnt=3848` = `57` drops @ `10 Mbps`), 3 reconnects, and Windows HDR->SDR tone-mapping (`1080p @ 60 fps`). 20-minute sustained listening test remains open.
+- **Desktop Browser Viewer LAN POC (`PARTIAL` — `docs/phase-2/DESKTOP_VIEWER_POC_REPORT.md`):** Ran `nexa-agent.exe` (`10.227.248.12:19400/:19443`, TLS SHA-256 verified) with `moto g34 5G` Chrome WebRTC; SDR streamed `2.2-194.6 Mbps @ ~58 fps`, while Windows HDR produced a `76.0 Kbps` black screen (`capture.rs` `R16G16B16A16_FLOAT` vs `gpu.rs` `B8G8R8A8_UNORM`), upstream `<video muted>` had no audio, and mobile touch mouse was difficult (`DESK-05..06` `NOT RUN`).
+- **Security Cleanup (`PASS` — `docs/phase-2/SECURITY_AUDIT_2026-11-29.md`):** Backed up Windows Firewall (`firewall-backup-2026-11-29.wfw`), removed the 2 `Public` `Sunshine` (`RemoteAddress: Any`) rules, kept `Private` + `LocalSubnet` rules for `sunshine.exe` and `nexa-agent.exe`, and verified WPA2-Personal (`CCMP`) on `Jio fiber 5G`.
+- **Closeout Governance (`phase-2/final-poc-closeout`):** Updated `ADR-0003` (`Conditional`), `PHASE_2_ACCEPTANCE.md`, `ENGINE_POC_MATRIX.md`, `ENGINE_SELECTION_DECISION.md`, `PHASE_2_REPORT.md`, `DEVELOPMENT_STATUS.md`, and `PROJECT_PROGRESS_AND_CONTINUATION_PLAN.md` (with 10-point Phase 3 readiness plan; `macOS` formally deferred).
+
 ### Added — 2026-11-29 (Phase 2 VB-CABLE headless audio & ViGEmBus Android USB OTG XInput gamepad POC)
 - Verified WHQL-signed `VB-CABLE` (`CABLE Input (VB-Audio Virtual Cable)`, `CABLE In 16ch`) with Sunshine `virtual_sink`, resolving `0x80070490` and delivering live `Opus 48 kHz, 2 channels, 96 kbps` audio on `moto g34 5G` without physical speakers/headphones attached.
 - Installed user-approved EOL `ViGEmBus v1.22.0` (`ViGEmBus.sys` `249400` bytes, `Nefarius Virtual Gamepad Emulation Bus` `Status: OK`, zero Sunshine startup warnings) for Phase 2 testing only (retaining `Alia5/VIIPER` as Phase 3/5 production target).

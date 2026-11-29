@@ -1,7 +1,7 @@
-# Phase 2 Engine Selection Decision (Provisional — Build & Hardware Verification Pending)
+# Phase 2 Engine Selection Decision (Gaming Accepted; Desktop Conditional on Phase 3 Fixes)
 
-**Date:** 2026-11-28  
-**Status:** **PROVISIONAL / NOT FINALIZED.** Per Phase 2 exit rule (`No required engine has been selected on unverified assumptions`), final engine sign-off is deferred until unmodified builds and real LAN stream tests succeed on Windows 11, Android, and available macOS hardware.
+**Date:** 2026-11-29  
+**Status:** **CONDITIONAL / CLOSEOUT RECORDED.** Gaming Mode (`Sunshine` + `Moonlight` + `SDL3` + `VB-CABLE` + Phase 3/5 `Alia5/VIIPER`) is **Accepted**. Desktop Mode (`dollarkillerx/NexaDesk` POC vs. `rustdesk/rustdesk`) remains **Conditional** after live LAN Chrome WebRTC testing exposed HDR black screen (`gpu.rs`), missing browser audio, and poor mobile touch-mouse ergonomics (`macOS` formally **Deferred**).
 
 ---
 
@@ -34,12 +34,12 @@
 
 ---
 
-## 3. Recommended Policy Selections & Remaining Gates (`2026-11-28`)
+## 3. Closeout Decisions & Verified Constraints (`2026-11-29`)
 
-With toolchains (`MSVC`, `Rust`, `CMake`, `Ninja`, `.NET 10`, `Temurin JDK 17`, `Android SDK 37.0` + `NDK 29.0.14206865`), 4 unmodified builds (`SDL3`, `rustdesk-server`, `dollarkillerx/NexaDesk`, `moonlight-android`), Windows->Android `1080p hevc_nvenc` LAN video streaming (`moto g34 5G`), USB `Xbox 360 Controller` SDL3 hardware probing, and Desktop agent (`nexa-agent` `GPU H.264 4K120` + HTTPS web client `200 OK`) verified:
+With live Windows 11 -> `moto g34 5G` streams, firewall hardening, and Desktop Chrome WebRTC POC completed:
 
-1. **Windows Audio Endpoint (Verified Live `PASS` via WHQL `VB-CABLE`):** User-installed WHQL-signed freeware `VB-CABLE` (`CABLE Input (VB-Audio Virtual Cable)`, `CABLE In 16ch`) + `sunshine.conf` `virtual_sink` solved `0x80070490` headless audio (`Opus 48 kHz, 2 ch, 96 kbps` verified live without `testsigning on` or physical headphones attached).
-2. **Virtual Gamepad Driver Policy (`ViGEmBus` Phase 2 Test-Only vs. `Alia5/VIIPER` Production Target):** User explicitly approved temporary EOL `ViGEmBus v1.22.0` (`2026-11-28`, `Nefarius Virtual Gamepad Emulation Bus` `Status: OK`) to unblock Phase 2 Android USB OTG gamepad POC (`PAD-02` **`PASS`** `2026-11-29` via `Moonlight` -> `Sunshine` -> `ViGEmBus` -> `SDL3` + real PC gameplay). NexaDesk still adopts **`Alia5/VIIPER`** (`v0.9.0`, `GPL-3.0`/`MIT`, `vadimgrn/usbip-win2`, bound strictly `127.0.0.1`) over EOL `ViGEmBus`, paid `libvirtualhid`, and root-CA-injecting `HIDMaestro` for Phase 3/5 production integration.
-3. **Desktop Mode POC Focus vs. Disk Budget:** Prioritize live client-to-host verification of already-built **`dollarkillerx/NexaDesk`** (`NexaDesk.exe` + `nexa-agent.exe` + web viewer) and `rustdesk-server`, while deferring full `rustdesk/rustdesk` (`vcpkg` + `Flutter 3.24.5` + `LLVM`, `61` git forks) given `C:` `15.22 GB` / `D:` `12.49 GB` disk constraints.
-4. **macOS Scope:** Formally record macOS (`macOS 15+` / `Xcode 15+`) as **Hardware unavailable — Deferred** until a Mac test machine is accessible, rather than blocking Windows 11 + Android Phase 2 closeout indefinitely.
-5. **Remaining checks to finalize `ADR-0003`:** Live `dollarkillerx/NexaDesk` client-to-host desktop viewer stream test + remaining Android/Windows controller checks (`PAD-01`, `PAD-03`, `PAD-04`, `PAD-08`..`PAD-10`) + `Public` firewall rule cleanup + formal `ADR-0003` `Accepted` update.
+1. **Windows Audio Endpoint & Android Buffering (`Sunshine` + `VB-CABLE`):** WHQL-signed freeware `VB-CABLE` (`CABLE Input`, `virtual_sink`) captures audio with zero Windows errors (`Opus 48 kHz 2ch`). On 2.4 GHz Wi-Fi (`40-299 ms` jitter spikes), Moonlight Android requires **`Audio FX = ON`** (disables `10 ms` `lowLatency` `AudioTrack`, reducing queue drops from `290` to `57` @ `10 Mbps`), though a 20-minute sustained listening run stays `PARTIAL` pending user confirmation.
+2. **Virtual Gamepad Driver Policy (`ViGEmBus` Phase 2 Test-Only vs. `Alia5/VIIPER` Production Target):** User-approved EOL `ViGEmBus v1.22.0` proved end-to-end Android USB OTG gamepad passthrough (`PAD-02` `PASS`). Production target remains **`Alia5/VIIPER`** (`v0.9.0`, `GPL-3.0`/`MIT`, `127.0.0.1` loopback-only) for Phase 3/5.
+3. **Desktop Mode Outcome (`dollarkillerx/NexaDesk` vs. `RustDesk`):** Live `nexa-agent.exe` Chrome WebRTC POC (`10.227.248.12:19443`) confirmed clean SDR streaming (`2.2-194.6 Mbps @ ~58 fps`) and TLS security, **but failed on Windows HDR** (`R16G16B16A16_FLOAT` vs `gpu.rs` `B8G8R8A8_UNORM` -> `76 Kbps` black screen), lacks browser audio (`<video muted>`), and has difficult mobile touch-mouse control (`DESK-05..06` `NOT RUN`). Phase 3 must either patch `nexa-media`/`nexa-web` (HDR tone-map + audio + touch trackpad) or evaluate native `RustDesk` behind the same IPC boundary.
+4. **macOS Scope:** Formally **DEFERRED** (`Hardware unavailable`) until Mac access exists.
+5. **Security & ADR Status:** Public `Sunshine` firewall rules removed, `Jio fiber 5G` hotspot secured with WPA2-Personal, and [ADR-0003-engine-selection.md](../decisions/ADR-0003-engine-selection.md) updated to **`Conditional`**.
