@@ -3,10 +3,10 @@
 **Date:** 2026-11-29  
 **Active Branch:** `phase-3/native-host-manager` (from frozen Phase 2 tag `phase-2-frozen-2026-11-29` @ `10bcb2c`; remote: `https://github.com/3435arun3435-boop/EpicsDisk.git`)  
 **Other Preserved Branches:** `main` (`6af6d4e`, closed Phase 1), `phase-2/engine-poc` (`0145b3a`), `phase-2/final-poc-closeout` (`10bcb2c`, **FROZEN**), and `phase-3/gate-and-contracts` (`6f62614`)  
-**Overall Engineering Progress (Estimate across 7 Phases):** **~40%** *(Phase 1 `100%`, Phase 2 **FROZEN** at `10bcb2c`, Phase 3 `~50%` — Milestone 2 live `--serve` Named Pipe runtime, thin CLI client, atomic state store, anti-PID-reuse protection, capability probes, live Gaming start/reuse/stop/protection & explicit Desktop `NotImplemented` verified `10/10`; System Tray UI, Desktop HDR/audio fixes & `Alia5/VIIPER` pending, Phases 4–7 `0%` implementation)*
+**Overall Engineering Progress (Estimate across 7 Phases):** **~45%** *(Phase 1 `100%`, Phase 2 **FROZEN** at `10bcb2c`, Phase 3 `~65%` — Milestones 1–3 complete: `--serve` Named Pipe runtime, thin CLI, atomic state store, anti-PID-reuse, capability probes, AND Tauri 2 + React Windows System Tray & Host Control Dashboard verified `15/15` Rust + `4/4` TS + live Windows UIAutomation; Desktop HDR/audio fixes & `Alia5/VIIPER` pending, Phases 4–7 `0%` implementation)*
 
 > [!NOTE]
-> `crates/host-manager/` now includes the Phase 3 Milestone 2 persistent `--serve` Named Pipe server (`\\.\pipe\nexadesk-host-manager`), thin IPC client CLI, atomic state store, kernel `GetProcessTimes` ownership verification, and live Sunshine orchestration (`10/10` tests `PASS`). See [PHASE_3_RUNTIME_INTEGRATION_REPORT.md](phase-3/PHASE_3_RUNTIME_INTEGRATION_REPORT.md). `apps/` and `platform/` frontends await Tray UI and Phase 4 kickoff.
+> `crates/host-manager/` and `apps/desktop/` now deliver the persistent `--serve` Named Pipe server (`\\.\pipe\nexadesk-host-manager`), thin IPC client CLI, and Tauri 2 Windows System Tray + React Control Dashboard (`15/15` Rust tests, `4/4` TS tests, Release build & live Windows verification `PASS`). See [PHASE_3_RUNTIME_INTEGRATION_REPORT.md](phase-3/PHASE_3_RUNTIME_INTEGRATION_REPORT.md) and [PHASE_3_MILESTONE_3_UI_REPORT.md](phase-3/PHASE_3_MILESTONE_3_UI_REPORT.md).
 
 ---
 
@@ -49,14 +49,13 @@
 
 ---
 
-### Phase 3 — Host Development (`~50%` In Progress on `phase-3/native-host-manager`)
-- **Done:** Ported `phase-3/gate-and-contracts` specifications onto frozen Phase 2 tag `phase-2-frozen-2026-11-29`; completed Milestones 1 & 2 in `crates/host-manager/` (`HostManager` state machine, persistent `--serve` Named Pipe runtime with `PIPE_REJECT_REMOTE_CLIENTS` + `Local\NexaDeskHostManagerRuntimeMutex` + `D:(A;;GA;;;<USER_SID>)`, thin Named Pipe IPC client CLI, `%LOCALAPPDATA%\NexaDesk\native-host-state.json` atomic state store, Win32 `GetProcessTimes` anti-PID-reuse check, read-only capability probes, live Sunshine start/reuse/healthy `[47984, 47989, 47990, 48010]`/stop & unmanaged refusal, explicit Desktop `not_implemented`, `10/10` passing Rust tests, and preserved PowerShell One-Click fallback). See [PHASE_3_RUNTIME_INTEGRATION_REPORT.md](phase-3/PHASE_3_RUNTIME_INTEGRATION_REPORT.md).
+### Phase 3 — Host Development (`~65%` In Progress on `phase-3/native-host-manager`)
+- **Done:** Ported `phase-3/gate-and-contracts` specifications onto frozen Phase 2 tag `phase-2-frozen-2026-11-29`; completed Milestones 1–3 (`crates/host-manager/` persistent `--serve` Named Pipe server, atomic state store, Win32 `GetProcessTimes` anti-PID-reuse, capability probes, thin CLI, AND `apps/desktop/` Tauri 2 + React 19 Windows System Tray & Host Control Dashboard with async Named Pipe bridge, tray minimize-to-tray preserving active Gaming, Gaming controls, conditional Desktop notice, Hardware capabilities & Diagnostics, `15/15` Rust + `4/4` TS tests, Release `.exe` build, live Windows UIAutomation verification, and preserved PowerShell One-Click fallback). See [PHASE_3_RUNTIME_INTEGRATION_REPORT.md](phase-3/PHASE_3_RUNTIME_INTEGRATION_REPORT.md) and [PHASE_3_MILESTONE_3_UI_REPORT.md](phase-3/PHASE_3_MILESTONE_3_UI_REPORT.md).
 - **Remaining in Phase 3 (Continue on `phase-3/native-host-manager`):**
   1. Patch Desktop capture pipeline (`nexa-media` `gpu.rs` `R16G16B16A16_FLOAT` -> BGRA / ACES tone-mapping or finalize `RustDesk` IPC adapter behind `NexaDesk` contracts).
   2. Add Desktop Mode host->client audio pipeline (WASAPI/Opus) and mobile touch-trackpad ergonomics (`DESK-02`, `DESK-05..06`).
   3. Prototype `Alia5/VIIPER` (`127.0.0.1` loopback USBIP) production controller backend replacing EOL `ViGEmBus`.
-  4. Build persistent Windows Host Manager tray/UI shell consuming `\\.\pipe\nexadesk-host-manager`.
-  5. Complete WAN-disconnected LAN test + 20-minute sustained audio listening verification on `moto g34 5G` before entering Phase 4 client development (`macOS` remains formally **DEFERRED**).
+  4. Complete WAN-disconnected LAN test + 20-minute sustained audio listening verification on `moto g34 5G` before entering Phase 4 client development (`macOS` remains formally **DEFERRED**).
 
 ---
 

@@ -1,6 +1,6 @@
 # Phase 3 Acceptance Checklist
 
-**Current status (`2026-11-29` on `phase-3/native-host-manager`):** **IN PROGRESS (Milestone 2 Complete: Live Runtime Server, Thin Named Pipe CLI, Atomic State Store, Anti-PID-Reuse & Sunshine Orchestration `PASS`).** Frozen Phase 2 baseline verified (`phase-2-frozen-2026-11-29` @ `10bcb2c`), Common Rust Host Manager (`crates/host-manager/`), multi-client Named Pipe server (`--serve` + `PIPE_REJECT_REMOTE_CLIENTS` + single-instance mutex), thin Named Pipe CLI client, atomic state store (`native-host-state.json`), kernel `GetProcessTimes` anti-PID-reuse protection, `10/10` Rust automated tests, and live Windows 11 + Sunshine integration tests passed. Live Desktop HDR/audio fixes, Windows System Tray UI shell, `Alia5/VIIPER` production prototype, and WAN-disconnect testing remain open.
+**Current status (`2026-11-29` on `phase-3/native-host-manager`):** **IN PROGRESS (Milestone 3 Complete: Windows System Tray + Tauri 2 Control Dashboard, Non-Blocking Named Pipe IPC & Live Sunshine/Tray Verification `PASS`).** Frozen Phase 2 baseline verified (`phase-2-frozen-2026-11-29` @ `10bcb2c`), Common Rust Host Manager (`crates/host-manager/`), Tauri 2 + React 19 Desktop Control Dashboard + System Tray (`apps/desktop/`), async Named Pipe IPC bridge (`15/15` Rust tests + `4/4` TS tests), Release Windows executables (`nexadesk-desktop.exe` + `nexadesk-host-manager.exe`), and live Windows UIAutomation verification passed. Live Desktop HDR/audio fixes, `Alia5/VIIPER` production prototype, and WAN-disconnect testing remain open.
 
 ## Entry criteria
 - [x] Phase 1 completion report reviewed (`docs/phase-1/PHASE_1_REPORT.md`).
@@ -19,6 +19,7 @@
 - [x] Emergency disconnect stops only NexaDesk-managed engines cleanly.
 
 ## Windows 11 host (`IN PROGRESS`)
+- [x] Windows System Tray & Tauri 2 Control Dashboard (`apps/desktop/`) built and verified live (tray menu 8 actions, minimize-to-tray preserving active Gaming, `--serve` startup/reconnect, Gaming start/reuse/stop/emergency, external Sunshine refusal, Desktop disabled state, live Hardware/Diagnostics views, and clean shutdown).
 - [x] Gaming adapter (`GamingSunshineAdapter`) verified live (cold start, reuse without duplicates, healthy port check `[47984, 47989, 47990, 48010]`, managed stop, unmanaged external refusal, and preserved `Check-NexaDesk-Gaming.ps1`).
 - [ ] Desktop host adapter live HDR/audio/touch fixes (`Conditional` contract wired in `DesktopNexaAdapter`; `0.0.0.0` bind rejected; upstream `gpu.rs` HDR & audio fixes pending).
 - [x] Audio endpoint (`VB-CABLE` `CABLE Input`) and `MonitorDataStore` HDR / `dxgi-info.exe` display state accurately reported.
@@ -28,9 +29,9 @@
 - [ ] Formally **DEFERRED** (`environment unavailable` — no Apple hardware).
 
 ## Reporting
-- [x] Runtime integration, permission & session test results updated (`PHASE_3_RUNTIME_INTEGRATION_REPORT.md`, `HOST_PERMISSION_TEST_RESULTS.md`, `HOST_SESSION_TEST_RESULTS.md`).
+- [x] Milestone 2 & 3 runtime/UI integration, permission & session test results updated (`PHASE_3_RUNTIME_INTEGRATION_REPORT.md`, `PHASE_3_MILESTONE_3_UI_REPORT.md`, `HOST_PERMISSION_TEST_RESULTS.md`, `HOST_SESSION_TEST_RESULTS.md`).
 - [x] Gate report, Phase 3 report, `DEVELOPMENT_STATUS.md`, and `CHANGELOG.md` updated.
 
 ## Exit decision
 - [ ] PASS
-- [x] **IN PROGRESS / PARTIAL** — Phase 3 Host Manager live runtime (`--serve`), thin Named Pipe IPC client, atomic state store, anti-PID-reuse protection, and Sunshine orchestration passed (`10/10` Rust tests + live Windows integration verification); System Tray UI shell, Desktop HDR/audio implementation, `Alia5/VIIPER` prototype, and full Windows->Android Phase 3 end-to-end tests remain before Phase 4.
+- [x] **IN PROGRESS / PARTIAL** — Phase 3 Native Host Manager live runtime (`--serve`), thin CLI, atomic state store, anti-PID-reuse protection, AND Windows System Tray + Tauri 2 Host Control Dashboard (`apps/desktop/`) passed (`15/15` Rust tests, `4/4` TS tests, Release build & live Windows verification); Desktop HDR/audio implementation, `Alia5/VIIPER` prototype, and full Windows->Android Phase 3 end-to-end tests remain before Phase 4.
