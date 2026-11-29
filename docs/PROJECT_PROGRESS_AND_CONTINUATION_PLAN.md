@@ -3,10 +3,10 @@
 **Date:** 2026-11-29  
 **Active Branch:** `phase-3/native-host-manager` (from frozen Phase 2 tag `phase-2-frozen-2026-11-29` @ `10bcb2c`; remote: `https://github.com/3435arun3435-boop/EpicsDisk.git`)  
 **Other Preserved Branches:** `main` (`6af6d4e`, closed Phase 1), `phase-2/engine-poc` (`0145b3a`), `phase-2/final-poc-closeout` (`10bcb2c`, **FROZEN**), and `phase-3/gate-and-contracts` (`6f62614`)  
-**Overall Engineering Progress (Estimate across 7 Phases):** **~35%** *(Phase 1 `100%`, Phase 2 **FROZEN** at `10bcb2c`, Phase 3 `~35%` — Common Rust Host Manager, Named Pipe IPC, read-only Windows capability probes, Gaming & Desktop adapter contracts implemented & tested (`6/6`); Desktop HDR/audio fixes & `Alia5/VIIPER` pending, Phases 4–7 `0%` implementation)*
+**Overall Engineering Progress (Estimate across 7 Phases):** **~40%** *(Phase 1 `100%`, Phase 2 **FROZEN** at `10bcb2c`, Phase 3 `~50%` — Milestone 2 live `--serve` Named Pipe runtime, thin CLI client, atomic state store, anti-PID-reuse protection, capability probes, live Gaming start/reuse/stop/protection & explicit Desktop `NotImplemented` verified `10/10`; System Tray UI, Desktop HDR/audio fixes & `Alia5/VIIPER` pending, Phases 4–7 `0%` implementation)*
 
 > [!NOTE]
-> `crates/host-manager/` now contains the Phase 3 Common Rust Host Manager foundation (`6/6` automated tests passed). `apps/` and `platform/` application frontends intentionally await Phase 3 Windows adapter completion and Phase 4 kickoff.
+> `crates/host-manager/` now includes the Phase 3 Milestone 2 persistent `--serve` Named Pipe server (`\\.\pipe\nexadesk-host-manager`), thin IPC client CLI, atomic state store, kernel `GetProcessTimes` ownership verification, and live Sunshine orchestration (`10/10` tests `PASS`). See [PHASE_3_RUNTIME_INTEGRATION_REPORT.md](phase-3/PHASE_3_RUNTIME_INTEGRATION_REPORT.md). `apps/` and `platform/` frontends await Tray UI and Phase 4 kickoff.
 
 ---
 
@@ -49,8 +49,8 @@
 
 ---
 
-### Phase 3 — Host Development (`~35%` In Progress on `phase-3/native-host-manager`)
-- **Done:** Ported `phase-3/gate-and-contracts` specifications onto frozen Phase 2 tag `phase-2-frozen-2026-11-29`; implemented `crates/host-manager/` (`HostManager` state machine, Current-User Named Pipe ACL IPC, read-only Windows capability probes, `GamingSunshineAdapter`, `DesktopNexaAdapter`, `6/6` passing tests, live Windows `--status`/`--capabilities` probes, and preserved PowerShell One-Click launcher fallback).
+### Phase 3 — Host Development (`~50%` In Progress on `phase-3/native-host-manager`)
+- **Done:** Ported `phase-3/gate-and-contracts` specifications onto frozen Phase 2 tag `phase-2-frozen-2026-11-29`; completed Milestones 1 & 2 in `crates/host-manager/` (`HostManager` state machine, persistent `--serve` Named Pipe runtime with `PIPE_REJECT_REMOTE_CLIENTS` + `Local\NexaDeskHostManagerRuntimeMutex` + `D:(A;;GA;;;<USER_SID>)`, thin Named Pipe IPC client CLI, `%LOCALAPPDATA%\NexaDesk\native-host-state.json` atomic state store, Win32 `GetProcessTimes` anti-PID-reuse check, read-only capability probes, live Sunshine start/reuse/healthy `[47984, 47989, 47990, 48010]`/stop & unmanaged refusal, explicit Desktop `not_implemented`, `10/10` passing Rust tests, and preserved PowerShell One-Click fallback). See [PHASE_3_RUNTIME_INTEGRATION_REPORT.md](phase-3/PHASE_3_RUNTIME_INTEGRATION_REPORT.md).
 - **Remaining in Phase 3 (Continue on `phase-3/native-host-manager`):**
   1. Patch Desktop capture pipeline (`nexa-media` `gpu.rs` `R16G16B16A16_FLOAT` -> BGRA / ACES tone-mapping or finalize `RustDesk` IPC adapter behind `NexaDesk` contracts).
   2. Add Desktop Mode host->client audio pipeline (WASAPI/Opus) and mobile touch-trackpad ergonomics (`DESK-02`, `DESK-05..06`).

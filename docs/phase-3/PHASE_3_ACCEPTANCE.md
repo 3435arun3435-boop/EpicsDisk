@@ -1,6 +1,6 @@
 # Phase 3 Acceptance Checklist
 
-**Current status (`2026-11-29` on `phase-3/native-host-manager`):** **IN PROGRESS (Stages 3.1–3.4, 3.6, 3.9, 3.10 Foundation Implemented).** Frozen Phase 2 baseline verified (`phase-2-frozen-2026-11-29` @ `10bcb2c`), Common Rust Host Manager (`crates/host-manager/`), Current-User Named Pipe ACL IPC, Read-Only Windows Capability Probes, and Gaming/Desktop Adapter contracts compiled and passed `6/6` automated tests plus live Windows 11 probes. Live Desktop HDR/audio fixes, `Alia5/VIIPER` production prototype, and WAN-disconnect testing remain open.
+**Current status (`2026-11-29` on `phase-3/native-host-manager`):** **IN PROGRESS (Milestone 2 Complete: Live Runtime Server, Thin Named Pipe CLI, Atomic State Store, Anti-PID-Reuse & Sunshine Orchestration `PASS`).** Frozen Phase 2 baseline verified (`phase-2-frozen-2026-11-29` @ `10bcb2c`), Common Rust Host Manager (`crates/host-manager/`), multi-client Named Pipe server (`--serve` + `PIPE_REJECT_REMOTE_CLIENTS` + single-instance mutex), thin Named Pipe CLI client, atomic state store (`native-host-state.json`), kernel `GetProcessTimes` anti-PID-reuse protection, `10/10` Rust automated tests, and live Windows 11 + Sunshine integration tests passed. Live Desktop HDR/audio fixes, Windows System Tray UI shell, `Alia5/VIIPER` production prototype, and WAN-disconnect testing remain open.
 
 ## Entry criteria
 - [x] Phase 1 completion report reviewed (`docs/phase-1/PHASE_1_REPORT.md`).
@@ -13,12 +13,13 @@
 - [x] Capabilities manifest generated from live read-only Windows 11 runtime probes (`--capabilities` JSON).
 - [x] Engine process launch/reuse/safe managed stop/ownership protection implemented & tested (`host_manager_tests.rs`).
 - [x] Bounded failure backoff & secret/PIN redaction implemented and unit-tested.
-- [x] Restricted local Named Pipe IPC (`\\.\pipe\nexadesk-host-manager`, current-user SID SDDL ACL) schema-validated & tested (`6/6`).
-- [x] Visible session indicator & honest per-engine permission enforcement (`UnsupportedEngineCapability` when engine cannot toggle) implemented.
+- [x] Restricted local Named Pipe IPC (`\\.\pipe\nexadesk-host-manager`, current-user SID SDDL ACL + `PIPE_REJECT_REMOTE_CLIENTS` + `Local\NexaDeskHostManagerRuntimeMutex` + multi-client loop + thin CLI) schema-validated & tested (`10/10` Rust tests + live IPC roundtrips).
+- [x] Atomic state persistence (`%LOCALAPPDATA%\NexaDesk\native-host-state.json`) and Win32 kernel `GetProcessTimes` anti-PID-reuse verification implemented & tested.
+- [x] Visible session indicator & honest per-engine permission enforcement (`UnsupportedEngineCapability` when engine cannot toggle; `NotImplemented` for live Desktop launch) implemented.
 - [x] Emergency disconnect stops only NexaDesk-managed engines cleanly.
 
 ## Windows 11 host (`IN PROGRESS`)
-- [x] Gaming adapter (`GamingSunshineAdapter`) verified (managed start/reuse/unmanaged protection + live `Check-NexaDesk-Gaming.ps1` verification alongside `PID 9624`).
+- [x] Gaming adapter (`GamingSunshineAdapter`) verified live (cold start, reuse without duplicates, healthy port check `[47984, 47989, 47990, 48010]`, managed stop, unmanaged external refusal, and preserved `Check-NexaDesk-Gaming.ps1`).
 - [ ] Desktop host adapter live HDR/audio/touch fixes (`Conditional` contract wired in `DesktopNexaAdapter`; `0.0.0.0` bind rejected; upstream `gpu.rs` HDR & audio fixes pending).
 - [x] Audio endpoint (`VB-CABLE` `CABLE Input`) and `MonitorDataStore` HDR / `dxgi-info.exe` display state accurately reported.
 - [x] No Session 0 dependency and zero unapproved driver/service/firewall changes.
@@ -27,9 +28,9 @@
 - [ ] Formally **DEFERRED** (`environment unavailable` — no Apple hardware).
 
 ## Reporting
-- [x] Permission & session test results updated (`HOST_PERMISSION_TEST_RESULTS.md`, `HOST_SESSION_TEST_RESULTS.md`).
+- [x] Runtime integration, permission & session test results updated (`PHASE_3_RUNTIME_INTEGRATION_REPORT.md`, `HOST_PERMISSION_TEST_RESULTS.md`, `HOST_SESSION_TEST_RESULTS.md`).
 - [x] Gate report, Phase 3 report, `DEVELOPMENT_STATUS.md`, and `CHANGELOG.md` updated.
 
 ## Exit decision
 - [ ] PASS
-- [x] **IN PROGRESS / PARTIAL** — Phase 3 Host Manager core, Windows Named Pipe IPC, capability probes, and Gaming/Desktop adapter contracts implemented and tested (`6/6` Rust tests + live CLI verification); Desktop HDR/audio implementation, `Alia5/VIIPER` prototype, and full Windows->Android Phase 3 end-to-end tests remain before Phase 4.
+- [x] **IN PROGRESS / PARTIAL** — Phase 3 Host Manager live runtime (`--serve`), thin Named Pipe IPC client, atomic state store, anti-PID-reuse protection, and Sunshine orchestration passed (`10/10` Rust tests + live Windows integration verification); System Tray UI shell, Desktop HDR/audio implementation, `Alia5/VIIPER` prototype, and full Windows->Android Phase 3 end-to-end tests remain before Phase 4.
