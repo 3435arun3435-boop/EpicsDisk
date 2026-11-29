@@ -575,24 +575,7 @@ fn detect_audio_endpoints(sunshine_exe: Option<&Path>) -> (CapabilityStatus, Vec
 }
 
 fn detect_controller_backend() -> (Option<String>, CapabilityStatus) {
-    #[cfg(windows)]
-    {
-        let out = Command::new("sc").args(["query", "ViGEmBus"]).output();
-        if let Ok(o) = out {
-            let text = String::from_utf8_lossy(&o.stdout);
-            if text.contains("RUNNING") {
-                return (
-                    Some("ViGEmBus v1.22.0 (EOL Phase 2/3 test-only)".to_string()),
-                    CapabilityStatus::Detected,
-                );
-            }
-        }
-        (None, CapabilityStatus::Unavailable)
-    }
-    #[cfg(not(windows))]
-    {
-        (None, CapabilityStatus::NotTested)
-    }
+    crate::virtual_gamepad::detect_legacy_vigem_summary()
 }
 
 fn find_running_image_pids(image_name: &str) -> Vec<u32> {

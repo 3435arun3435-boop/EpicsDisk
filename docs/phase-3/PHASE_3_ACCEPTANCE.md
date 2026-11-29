@@ -1,6 +1,6 @@
 # Phase 3 Acceptance Checklist
 
-**Current status (`2026-11-29` on `phase-3/native-host-manager`):** **IN PROGRESS (Milestone 3 Complete: Windows System Tray + Tauri 2 Control Dashboard, Non-Blocking Named Pipe IPC & Live Sunshine/Tray Verification `PASS`).** Frozen Phase 2 baseline verified (`phase-2-frozen-2026-11-29` @ `10bcb2c`), Common Rust Host Manager (`crates/host-manager/`), Tauri 2 + React 19 Desktop Control Dashboard + System Tray (`apps/desktop/`), async Named Pipe IPC bridge (`15/15` Rust tests + `4/4` TS tests), Release Windows executables (`nexadesk-desktop.exe` + `nexadesk-host-manager.exe`), and live Windows UIAutomation verification passed. Live Desktop HDR/audio fixes, `Alia5/VIIPER` production prototype, and WAN-disconnect testing remain open.
+**Current status (`2026-11-30` on `phase-3/native-host-manager`):** **IN PROGRESS (Milestone 4A Complete: `VirtualGamepadBackend` Abstraction, `Alia5/VIIPER` Feasibility, Desktop HDR/Audio Root-Cause Proofs & Reference Converters `PASS`; Physical VIIPER / Live HDR / Desktop Audio / 30-Min Soak `NOT TESTED` / `PENDING USER RUN`).** Frozen Phase 2 baseline verified (`phase-2-frozen-2026-11-29` @ `10bcb2c`), Common Rust Host Manager + Tauri 2 System Tray Dashboard + Priority 1 Gaming Stability + Milestone 4A modules verified via **`25/25` Rust tests**, **`4/4` TS tests**, **`17/17` PS1 tests**, Release `nexadesk-desktop.exe` + `nexadesk-host-manager.exe`, and live non-destructive IPC checks preserving `sunshine PID 11980`.
 
 ## Entry criteria
 - [x] Phase 1 completion report reviewed (`docs/phase-1/PHASE_1_REPORT.md`).
@@ -23,7 +23,8 @@
 - [ ] Physical 30-minute user gameplay soak & second Android phone pairing (`PENDING USER RUN` per [GAMING_30_MINUTE_SOAK_TEST.md](GAMING_30_MINUTE_SOAK_TEST.md)).
 - [x] Windows System Tray & Tauri 2 Control Dashboard (`apps/desktop/`) built and verified live.
 - [x] Gaming adapter (`GamingSunshineAdapter`) verified live (cold start, reuse without duplicates, healthy port check `[47984, 47989, 47990, 48010]`, managed stop, unmanaged external refusal, and preserved `Check-NexaDesk-Gaming.ps1`).
-- [ ] Desktop host adapter live HDR/audio/touch fixes (`Conditional` contract wired in `DesktopNexaAdapter`; `0.0.0.0` bind rejected; upstream `gpu.rs` HDR & audio fixes pending).
+- [x] Desktop host source root-causes proven & reference HDR tone-mapper + audio audit module added (`DESKTOP_HDR_ROOT_CAUSE_REPORT.md`, `DESKTOP_AUDIO_ROOT_CAUSE_REPORT.md`; live HDR display & audible Desktop playback remain `NOT TESTED`, `CONDITIONAL_NOT_IMPLEMENTED` gating preserved).
+- [x] `VirtualGamepadBackend` trait & registry implemented (`VIIPER_VIRTUAL_GAMEPAD_FEASIBILITY.md`; `ViGEmBus` reported `DETECTED` test-only, `VIIPER` reported `UNAVAILABLE`, zero unverified driver installation).
 - [x] Audio endpoint (`VB-CABLE` `CABLE Input`) and `MonitorDataStore` HDR / `dxgi-info.exe` display state accurately reported.
 - [x] No Session 0 dependency and zero unapproved driver/service/firewall changes.
 
@@ -36,4 +37,4 @@
 
 ## Exit decision
 - [ ] PASS
-- [x] **IN PROGRESS / PARTIAL** — Phase 3 Native Host Manager live runtime (`--serve`), thin CLI, atomic state store, anti-PID-reuse protection, AND Windows System Tray + Tauri 2 Host Control Dashboard (`apps/desktop/`) passed (`15/15` Rust tests, `4/4` TS tests, Release build & live Windows verification); Desktop HDR/audio implementation, `Alia5/VIIPER` prototype, and full Windows->Android Phase 3 end-to-end tests remain before Phase 4.
+- [x] **IN PROGRESS / PARTIAL** — Phase 3 Native Host Manager, System Tray Dashboard, Priority 1 Gaming Stability, and **Milestone 4A** (`VirtualGamepadBackend`, Desktop HDR/Audio root-cause proofs & unit-tested reference modules) verified (`25/25` Rust tests, `4/4` TS tests, `17/17` PS1 tests, Release builds & live IPC checks); live VIIPER driver integration, live Desktop HDR/audio fixes, physical 30-min user Gaming soak, and WAN-disconnect validation remain before Phase 4.

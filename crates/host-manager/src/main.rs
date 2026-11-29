@@ -76,6 +76,8 @@ fn print_help() {
            --start-gaming          Start managed Sunshine or reuse running instance cleanly\n  \
            --stop-gaming           Stop ONLY Native-managed Sunshine (refuses unmanaged PIDs)\n  \
            --desktop-status        Report honest conditional Desktop mode limits\n  \
+           --desktop-audio-audit   Read-only Desktop WASAPI & browser WebRTC audio readiness audit\n  \
+           --gamepad-status        Read-only virtual gamepad backend matrix (ViGEm/VIIPER/Future)\n  \
            --start-desktop         Returns explicit NOT_IMPLEMENTED until Desktop HDR/audio fixes land\n  \
            --stop-desktop          Returns explicit NOT_IMPLEMENTED\n  \
            --telemetry             Collect live GPU/VRAM/NVENC/CPU/audio telemetry & stutter events\n  \
@@ -131,6 +133,14 @@ fn main() {
         #[cfg(windows)]
         Some("--desktop-status") => {
             std::process::exit(run_ipc_cli(IpcCommand::GetDesktopStatus, false))
+        }
+        #[cfg(windows)]
+        Some("--desktop-audio-audit") => {
+            std::process::exit(run_ipc_cli(IpcCommand::GetDesktopAudioAudit, false))
+        }
+        #[cfg(windows)]
+        Some("--gamepad-status") => {
+            std::process::exit(run_ipc_cli(IpcCommand::GetVirtualGamepadStatus, false))
         }
         #[cfg(windows)]
         Some("--start-desktop") => std::process::exit(run_ipc_cli(IpcCommand::StartDesktop, false)),

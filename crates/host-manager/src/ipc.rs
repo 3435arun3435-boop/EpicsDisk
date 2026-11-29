@@ -23,8 +23,10 @@ pub enum IpcCommand {
     StartGaming,
     StopGaming,
     GetDesktopStatus,
+    GetDesktopAudioAudit,
     StartDesktop,
     StopDesktop,
+    GetVirtualGamepadStatus,
     GetGamingTelemetry,
     GetNetworkPaths,
     RecommendGamingProfile(GamingQualityPreset),
@@ -164,12 +166,18 @@ fn dispatch_command(req: IpcRequest, manager: &mut HostManager) -> IpcResponse {
         IpcCommand::GetDesktopStatus => {
             serde_json::to_value(manager.get_desktop_status()).map_err(ser_err)
         }
+        IpcCommand::GetDesktopAudioAudit => {
+            serde_json::to_value(manager.get_desktop_audio_audit()).map_err(ser_err)
+        }
         IpcCommand::StartDesktop => manager
             .start_desktop()
             .and_then(|v| serde_json::to_value(v).map_err(ser_err)),
         IpcCommand::StopDesktop => manager
             .stop_desktop()
             .and_then(|v| serde_json::to_value(v).map_err(ser_err)),
+        IpcCommand::GetVirtualGamepadStatus => {
+            serde_json::to_value(manager.get_virtual_gamepad_status()).map_err(ser_err)
+        }
         IpcCommand::GetGamingTelemetry => {
             serde_json::to_value(manager.get_gaming_telemetry()).map_err(ser_err)
         }

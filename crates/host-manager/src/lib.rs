@@ -2,6 +2,8 @@
 
 pub mod adapters;
 pub mod capabilities;
+pub mod desktop_audio;
+pub mod desktop_hdr;
 pub mod error;
 pub mod gaming_profiles;
 pub mod ipc;
@@ -11,9 +13,19 @@ pub mod network_failover;
 pub mod process;
 pub mod stutter;
 pub mod telemetry;
+pub mod virtual_gamepad;
 
 pub use adapters::{DesktopNexaAdapter, EngineAdapter, GamingSunshineAdapter, StartOutcome};
 pub use capabilities::{probe_windows_capabilities, CapabilityProbe, WindowsCapabilityProbe};
+pub use desktop_audio::{
+    audit_desktop_audio_pipeline, classify_audio_endpoint, AudioEndpointKind,
+    DesktopAudioAuditReport, DesktopAudioTransportStatus,
+};
+pub use desktop_hdr::{
+    convert_frame_to_bgra8_sdr, f16_bits_to_f32, linear_to_srgb_u8, tone_map_scrgb_pixel,
+    validate_copy_resource_compatibility, DxgiPixelFormat, HdrPipelineDefect, HdrToneMapConfig,
+    HdrToneMapOperator,
+};
 pub use error::{ErrorCode, HostError};
 pub use gaming_profiles::{
     recommend_gaming_profile, AdaptiveProfileRecommendation, GamingQualityPreset,
@@ -45,4 +57,10 @@ pub use stutter::{
 pub use telemetry::{
     collect_live_telemetry, parse_nvidia_smi_telemetry_line, ClientOverlayMetrics,
     HostTelemetrySample, NetworkProbeSample, NvSmiTelemetry, CLIENT_TELEMETRY_UNAVAILABLE,
+};
+pub use virtual_gamepad::{
+    detect_legacy_vigem_summary, FutureWindowsGamepadBackend, GamepadBackendKind,
+    GamepadBackendStatus, GamepadCapabilities, GamepadOwnership, GamepadProbeOutcome,
+    LegacyVigemBackend, MockGamepadBackend, ViiperPrototypeBackend, VirtualGamepadBackend,
+    VirtualGamepadBackendSummary, VirtualGamepadMatrix, VirtualGamepadRegistry,
 };

@@ -2,6 +2,7 @@
 
 use crate::adapters::{DesktopNexaAdapter, EngineAdapter, GamingSunshineAdapter, StartOutcome};
 use crate::capabilities::CapabilityProbe;
+use crate::desktop_audio::{audit_desktop_audio_pipeline, DesktopAudioAuditReport};
 use crate::error::{ErrorCode, HostError};
 use crate::gaming_profiles::{
     recommend_gaming_profile, AdaptiveProfileRecommendation, GamingQualityPreset,
@@ -22,6 +23,7 @@ use crate::process::{
 };
 use crate::stutter::{classify_stutter_events, StutterEvent, StutterHistory};
 use crate::telemetry::{collect_live_telemetry, HostTelemetrySample, CLIENT_TELEMETRY_UNAVAILABLE};
+use crate::virtual_gamepad::{VirtualGamepadMatrix, VirtualGamepadRegistry};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -687,6 +689,17 @@ impl HostManager {
             .as_deref()
             .is_some_and(|b| b.contains("2.4"));
         recommend_gaming_profile(preset, &report.sample, None, is_24ghz, false)
+    }
+
+    /// Returns a read-only audit of all registered virtual gamepad backends without modifying drivers.
+    pub fn get_virtual_gamepad_status(&self) -> VirtualGamepadMatrix {
+        VirtualGamepadRegistry::production_read_only().snapshot()
+    }
+
+    /// Returns a read-only Desktop audio readiness audit using detected Windows endpoints.
+    pub fn get_desktop_audio_audit(&self) -> DesktopAudioAuditReport {
+        let caps = self.capability_probe.probe(self.state);
+        audit_desktop_audio_pipeline(&caps.audio_capture_endpoints)
     }
 
     fn record_failure(&mut self, msg: &str) {
