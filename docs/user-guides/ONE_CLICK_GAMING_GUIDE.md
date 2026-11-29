@@ -31,6 +31,7 @@ The launcher automatically runs these checks in sequence:
 2. `CHECKING NETWORK` — detects your active local Wi-Fi or Ethernet private IPv4 address (`10.x.x.x` / `192.168.x.x` / `172.16–31.x.x`) and checks your Windows network profile & firewall status.
 3. `STARTING SUNSHINE` / `HOST ALREADY RUNNING` — starts Sunshine if stopped, or safely reuses an already-running Sunshine instance without creating duplicate processes or interrupting active sessions.
 4. `CHECKING HOST PORTS` — verifies Sunshine is listening on expected local TCP ports (`47984`, `47989`, `47990`, `48010`) and reachable at `<Local IP>:47989`.
+5. **Auto-Opens Local Sunshine Web UI** — once Web UI port `47990` (or configured `port` in `sunshine.conf`) is ready, NexaDesk opens `https://127.0.0.1:47990` in your default Windows browser (including when reusing an already-running Sunshine instance, debounced to prevent tab spam). Keep `-NoBrowser` if automating headlessly.
 
 ---
 
@@ -75,11 +76,14 @@ Other status states you may see:
 
 ---
 
-## 5. One-Time Pairing (First Connection Only)
+## 5. Pairing Your First or Second Android Device
 
-1. Tap your PC card in Moonlight. Moonlight displays a **4-digit PIN**.
-2. On your Windows PC, open Sunshine's local web UI at `https://localhost:47990` -> **PIN** tab, enter the 4-digit PIN, and submit.
-3. Pairing is saved locally on both devices — **you only do this once**. Never share or store pairing PINs or TLS keys in scripts or Git.
+1. Double-click **`START NEXADESK GAMING`** on your Windows PC.
+   - Your default browser automatically opens Sunshine's local Web UI (`https://127.0.0.1:47990`). Because `origin_web_ui_allowed = pc`, always use `127.0.0.1` / `localhost` on the PC itself rather than exposing the admin panel on LAN/WAN. Accept the local self-signed HTTPS certificate prompt and log in using your existing Sunshine username & password.
+2. On your Android phone (`moto g34 5G` or a second Android phone), open **Moonlight** on the same LAN/Wi-Fi and tap your PC card (or **`+`** with `Local IP`). Moonlight shows a temporary **4-digit pairing PIN**.
+3. In the authenticated Sunshine Web UI in your PC browser (`PIN` tab), enter the 4-digit **PIN** and a device name, then submit.
+4. Repeat anytime to pair a second Android device. Wait until Moonlight unlocks the PC icon, then test **Desktop** or **Steam Big Picture**.
+   - **Important Security Boundary:** Keep **Sunshine Web UI credentials** (browser login) separate from **Moonlight pairing PINs** (one-time prompt) and **Local LAN connection IPs**. Never commit passwords or PINs to files or Git. For complete multi-phone performance testing instructions, see [ANDROID_GAMEPLAY_TESTING_GUIDE.md](ANDROID_GAMEPLAY_TESTING_GUIDE.md).
 
 ---
 

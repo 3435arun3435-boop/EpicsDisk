@@ -3,7 +3,7 @@
 **Date:** 2026-11-29  
 **Active Branch:** `phase-3/native-host-manager` (from frozen Phase 2 tag `phase-2-frozen-2026-11-29` @ `10bcb2c`; remote: `https://github.com/3435arun3435-boop/EpicsDisk.git`)  
 **Other Preserved Branches:** `main` (`6af6d4e`, closed Phase 1), `phase-2/engine-poc` (`0145b3a`), `phase-2/final-poc-closeout` (`10bcb2c`, **FROZEN**), and `phase-3/gate-and-contracts` (`6f62614`)  
-**Overall Engineering Progress (Estimate across 7 Phases):** **~45%** *(Phase 1 `100%`, Phase 2 **FROZEN** at `10bcb2c`, Phase 3 `~65%` — Milestones 1–3 complete: `--serve` Named Pipe runtime, thin CLI, atomic state store, anti-PID-reuse, capability probes, AND Tauri 2 + React Windows System Tray & Host Control Dashboard verified `15/15` Rust + `4/4` TS + live Windows UIAutomation; Desktop HDR/audio fixes & `Alia5/VIIPER` pending, Phases 4–7 `0%` implementation)*
+**Overall Engineering Progress (Estimate across 7 Phases):** **~48%** *(Phase 1 `100%`, Phase 2 **FROZEN** at `10bcb2c`, Phase 3 `~72%` — Native Runtime, System Tray Dashboard, Gaming Stability Telemetry, 14-Cause Stutter Classifier, Adaptive Profiles, LAN/VPN Failover & One-Click Web UI Automation implemented & verified `20/20` Rust + `4/4` TS + `17/17` PS1; physical 30-min user soak `PENDING USER RUN`, Desktop HDR/audio fixes & `Alia5/VIIPER` pending, Phases 4–7 `0%`)*
 
 > [!NOTE]
 > `crates/host-manager/` and `apps/desktop/` now deliver the persistent `--serve` Named Pipe server (`\\.\pipe\nexadesk-host-manager`), thin IPC client CLI, and Tauri 2 Windows System Tray + React Control Dashboard (`15/15` Rust tests, `4/4` TS tests, Release build & live Windows verification `PASS`). See [PHASE_3_RUNTIME_INTEGRATION_REPORT.md](phase-3/PHASE_3_RUNTIME_INTEGRATION_REPORT.md) and [PHASE_3_MILESTONE_3_UI_REPORT.md](phase-3/PHASE_3_MILESTONE_3_UI_REPORT.md).
@@ -49,13 +49,12 @@
 
 ---
 
-### Phase 3 — Host Development (`~65%` In Progress on `phase-3/native-host-manager`)
-- **Done:** Ported `phase-3/gate-and-contracts` specifications onto frozen Phase 2 tag `phase-2-frozen-2026-11-29`; completed Milestones 1–3 (`crates/host-manager/` persistent `--serve` Named Pipe server, atomic state store, Win32 `GetProcessTimes` anti-PID-reuse, capability probes, thin CLI, AND `apps/desktop/` Tauri 2 + React 19 Windows System Tray & Host Control Dashboard with async Named Pipe bridge, tray minimize-to-tray preserving active Gaming, Gaming controls, conditional Desktop notice, Hardware capabilities & Diagnostics, `15/15` Rust + `4/4` TS tests, Release `.exe` build, live Windows UIAutomation verification, and preserved PowerShell One-Click fallback). See [PHASE_3_RUNTIME_INTEGRATION_REPORT.md](phase-3/PHASE_3_RUNTIME_INTEGRATION_REPORT.md) and [PHASE_3_MILESTONE_3_UI_REPORT.md](phase-3/PHASE_3_MILESTONE_3_UI_REPORT.md).
+### Phase 3 — Host Development (`~72%` In Progress on `phase-3/native-host-manager`)
+- **Done:** Ported `phase-3/gate-and-contracts` specifications onto frozen Phase 2 tag `phase-2-frozen-2026-11-29`; completed Native `--serve` runtime (`crates/host-manager/`), Tauri 2 + React Windows System Tray & Host Control Dashboard (`apps/desktop/`), **plus** Host Telemetry (`telemetry.rs`), 14-category Stutter Classifier (`stutter.rs`), GTX 1650/2.4 GHz Adaptive Profile Recommender (`gaming_profiles.rs`), LAN/Ethernet/VPN Failover State Machine (`network_failover.rs`), `--telemetry`/`--network-paths`/`--recommend-profile` IPC CLI flags, `Start/Stop-NexaDesk-Gaming-SoakTest.ps1`, and localhost-only Web UI browser launch in `Start-NexaDesk-Gaming.ps1` (`20/20` Rust, `4/4` TS, `17/17` PS1, and live streaming `PID 11980` checks `PASS`). See [GAMING_STABILITY_AND_ADAPTIVE_NETWORK_REPORT.md](phase-3/GAMING_STABILITY_AND_ADAPTIVE_NETWORK_REPORT.md) & [GAMING_30_MINUTE_SOAK_TEST.md](phase-3/GAMING_30_MINUTE_SOAK_TEST.md).
 - **Remaining in Phase 3 (Continue on `phase-3/native-host-manager`):**
-  1. Patch Desktop capture pipeline (`nexa-media` `gpu.rs` `R16G16B16A16_FLOAT` -> BGRA / ACES tone-mapping or finalize `RustDesk` IPC adapter behind `NexaDesk` contracts).
-  2. Add Desktop Mode host->client audio pipeline (WASAPI/Opus) and mobile touch-trackpad ergonomics (`DESK-02`, `DESK-05..06`).
+  1. Owner runs physical 30-minute Gaming Soak & Second Android Phone Pairing tests (`Tests A–G` in [GAMING_30_MINUTE_SOAK_TEST.md](phase-3/GAMING_30_MINUTE_SOAK_TEST.md) — currently **`PENDING USER RUN`**).
+  2. Patch Desktop capture pipeline (`nexa-media` `gpu.rs` `R16G16B16A16_FLOAT` -> BGRA / ACES tone-mapping or finalize `RustDesk` IPC adapter) + add Desktop Mode audio & mobile touch-trackpad ergonomics.
   3. Prototype `Alia5/VIIPER` (`127.0.0.1` loopback USBIP) production controller backend replacing EOL `ViGEmBus`.
-  4. Complete WAN-disconnected LAN test + 20-minute sustained audio listening verification on `moto g34 5G` before entering Phase 4 client development (`macOS` remains formally **DEFERRED**).
 
 ---
 

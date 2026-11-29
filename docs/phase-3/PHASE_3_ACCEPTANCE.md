@@ -19,7 +19,9 @@
 - [x] Emergency disconnect stops only NexaDesk-managed engines cleanly.
 
 ## Windows 11 host (`IN PROGRESS`)
-- [x] Windows System Tray & Tauri 2 Control Dashboard (`apps/desktop/`) built and verified live (tray menu 8 actions, minimize-to-tray preserving active Gaming, `--serve` startup/reconnect, Gaming start/reuse/stop/emergency, external Sunshine refusal, Desktop disabled state, live Hardware/Diagnostics views, and clean shutdown).
+- [x] Gaming stability telemetry, 14-cause stutter classifier, GTX 1650 adaptive profile recommender, LAN/Ethernet/VPN failover state machine, `Start/Stop-NexaDesk-Gaming-SoakTest.ps1`, and localhost-locked `https://127.0.0.1:47990` browser launch verified (`20/20` Rust + `17/17` PS1 + live streaming `PID 11980` checks).
+- [ ] Physical 30-minute user gameplay soak & second Android phone pairing (`PENDING USER RUN` per [GAMING_30_MINUTE_SOAK_TEST.md](GAMING_30_MINUTE_SOAK_TEST.md)).
+- [x] Windows System Tray & Tauri 2 Control Dashboard (`apps/desktop/`) built and verified live.
 - [x] Gaming adapter (`GamingSunshineAdapter`) verified live (cold start, reuse without duplicates, healthy port check `[47984, 47989, 47990, 48010]`, managed stop, unmanaged external refusal, and preserved `Check-NexaDesk-Gaming.ps1`).
 - [ ] Desktop host adapter live HDR/audio/touch fixes (`Conditional` contract wired in `DesktopNexaAdapter`; `0.0.0.0` bind rejected; upstream `gpu.rs` HDR & audio fixes pending).
 - [x] Audio endpoint (`VB-CABLE` `CABLE Input`) and `MonitorDataStore` HDR / `dxgi-info.exe` display state accurately reported.
