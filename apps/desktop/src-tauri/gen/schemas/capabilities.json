@@ -1,0 +1,1 @@
+{"default":{"identifier":"default","description":"Least-privilege Tauri 2 capability for NexaDesk Host Control (Named Pipe IPC via Rust backend only; zero shell/fs/http permissions).","local":true,"windows":["main"],"permissions":["core:default"]}}

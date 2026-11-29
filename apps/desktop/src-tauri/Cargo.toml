@@ -1,0 +1,22 @@
+[package]
+name = "nexadesk-desktop"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "NexaDesk Windows System Tray and Tauri 2 Host Control Dashboard"
+
+[lib]
+name = "nexadesk_desktop_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+nexadesk-host-manager = { path = "../../../crates/host-manager" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tauri = { version = "2", features = ["tray-icon", "image-png"] }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_System_Threading"] }
