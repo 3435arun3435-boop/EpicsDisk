@@ -28,7 +28,8 @@ pub use desktop_hdr::{
 };
 pub use error::{ErrorCode, HostError};
 pub use gaming_profiles::{
-    recommend_gaming_profile, AdaptiveProfileRecommendation, GamingQualityPreset,
+    recommend_gaming_profile, recommend_gaming_profile_with_diagnostics,
+    AdaptiveProfileRecommendation, GamingQualityPreset,
 };
 pub use ipc::{
     handle_ipc_frame, CallerContext, IpcCommand, IpcRequest, IpcResponse, MAX_IPC_MESSAGE_BYTES,
@@ -52,11 +53,14 @@ pub use process::{
     OsProcessController, OwnershipRegistry, PersistedHostState, ProcessController, ProcessIdentity,
 };
 pub use stutter::{
-    classify_stutter_events, ConfidenceLevel, StutterCause, StutterEvent, StutterHistory,
+    classify_session_stutter_events, classify_stutter_events, detect_gradual_degradation,
+    ConfidenceLevel, StutterCause, StutterEvent, StutterHistory,
 };
 pub use telemetry::{
-    collect_live_telemetry, parse_nvidia_smi_telemetry_line, ClientOverlayMetrics,
-    HostTelemetrySample, NetworkProbeSample, NvSmiTelemetry, CLIENT_TELEMETRY_UNAVAILABLE,
+    collect_live_telemetry, parse_nvidia_smi_telemetry_line, parse_sunshine_log_diagnostics,
+    read_live_sunshine_log_diagnostics, record_incident_marker, ClientOverlayMetrics,
+    HostTelemetrySample, IncidentMarker, NetworkProbeSample, NvSmiTelemetry,
+    SunshineStreamDiagnostics, CLIENT_TELEMETRY_UNAVAILABLE,
 };
 pub use virtual_gamepad::{
     detect_legacy_vigem_summary, FutureWindowsGamepadBackend, GamepadBackendKind,

@@ -1,6 +1,6 @@
 # Phase 3 Acceptance Checklist
 
-**Current status (`2026-11-30` on `phase-3/native-host-manager`):** **IN PROGRESS (Milestone 4A Complete: `VirtualGamepadBackend` Abstraction, `Alia5/VIIPER` Feasibility, Desktop HDR/Audio Root-Cause Proofs & Reference Converters `PASS`; Physical VIIPER / Live HDR / Desktop Audio / 30-Min Soak `NOT TESTED` / `PENDING USER RUN`).** Frozen Phase 2 baseline verified (`phase-2-frozen-2026-11-29` @ `10bcb2c`), Common Rust Host Manager + Tauri 2 System Tray Dashboard + Priority 1 Gaming Stability + Milestone 4A modules verified via **`25/25` Rust tests**, **`4/4` TS tests**, **`17/17` PS1 tests**, Release `nexadesk-desktop.exe` + `nexadesk-host-manager.exe`, and live non-destructive IPC checks preserving `sunshine PID 11980`.
+**Current status (`2026-11-30` on `phase-3/native-host-manager`):** **IN PROGRESS — `FIX IMPLEMENTED — PHYSICAL RETEST PENDING` (Recurring 20-Min Stutter Investigation, Classifier/Soak Collector Fixes, Milestone 4A Abstractions & Automated Suites `29/29` Rust / `4/4` TS / `23/23` PS1 `PASS`; Physical Gameplay Revalidation `PENDING USER RUN`).** Frozen Phase 2 baseline verified (`phase-2-frozen-2026-11-29` @ `10bcb2c`); live `sunshine PID 11980` undisturbed.
 
 ## Entry criteria
 - [x] Phase 1 completion report reviewed (`docs/phase-1/PHASE_1_REPORT.md`).
@@ -20,7 +20,8 @@
 
 ## Windows 11 host (`IN PROGRESS`)
 - [x] Gaming stability telemetry, 14-cause stutter classifier, GTX 1650 adaptive profile recommender, LAN/Ethernet/VPN failover state machine, `Start/Stop-NexaDesk-Gaming-SoakTest.ps1`, and localhost-locked `https://127.0.0.1:47990` browser launch verified (`20/20` Rust + `17/17` PS1 + live streaming `PID 11980` checks).
-- [ ] Physical 30-minute user gameplay soak & second Android phone pairing (`PENDING USER RUN` per [GAMING_30_MINUTE_SOAK_TEST.md](GAMING_30_MINUTE_SOAK_TEST.md)).
+- [x] Recurring 20-min gameplay stutter root causes proven (`STUTTER_INCIDENT_20MIN_ROOT_CAUSE_REPORT.md`), classifier/profile blind spots & `1s` soak collector + `Mark-NexaDesk-Incident.ps1` fixed (`29/29` Rust + `23/23` PS1 tests `PASS`).
+- [ ] Physical sustained gameplay revalidation (`5m` smoke, `20m` comparison, `2x30m` repeat soak + second phone checks) — **`PENDING USER RUN`** per [STUTTER_PHYSICAL_REVALIDATION_PLAN.md](STUTTER_PHYSICAL_REVALIDATION_PLAN.md); Gaming Stability MUST NOT be closed as fixed until repeated real sessions pass.
 - [x] Windows System Tray & Tauri 2 Control Dashboard (`apps/desktop/`) built and verified live.
 - [x] Gaming adapter (`GamingSunshineAdapter`) verified live (cold start, reuse without duplicates, healthy port check `[47984, 47989, 47990, 48010]`, managed stop, unmanaged external refusal, and preserved `Check-NexaDesk-Gaming.ps1`).
 - [x] Desktop host source root-causes proven & reference HDR tone-mapper + audio audit module added (`DESKTOP_HDR_ROOT_CAUSE_REPORT.md`, `DESKTOP_AUDIO_ROOT_CAUSE_REPORT.md`; live HDR display & audible Desktop playback remain `NOT TESTED`, `CONDITIONAL_NOT_IMPLEMENTED` gating preserved).

@@ -28,6 +28,7 @@ pub enum IpcCommand {
     StopDesktop,
     GetVirtualGamepadStatus,
     GetGamingTelemetry,
+    MarkIncident(Option<String>),
     GetNetworkPaths,
     RecommendGamingProfile(GamingQualityPreset),
     GetSessionStatus,
@@ -181,6 +182,9 @@ fn dispatch_command(req: IpcRequest, manager: &mut HostManager) -> IpcResponse {
         IpcCommand::GetGamingTelemetry => {
             serde_json::to_value(manager.get_gaming_telemetry()).map_err(ser_err)
         }
+        IpcCommand::MarkIncident(note) => manager
+            .mark_incident(note)
+            .and_then(|v| serde_json::to_value(v).map_err(ser_err)),
         IpcCommand::GetNetworkPaths => {
             serde_json::to_value(manager.evaluate_network_paths()).map_err(ser_err)
         }

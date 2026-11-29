@@ -77,6 +77,35 @@ Assert-True ($sun.Found -eq $true) 'Locates live Sunshine installation dynamical
 Assert-True ((Test-PrivateIPv4 -Ip '10.227.248.12') -eq $true) 'Accepts RFC1918 private LAN IP'
 Assert-True ((Test-PrivateIPv4 -Ip '0.0.0.0') -eq $false) 'Rejects wildcard 0.0.0.0'
 
+# 5. Soak collector & non-blocking incident marker regression (isolated state dir, never touches active Sunshine)
+$soakTestStateDir = Join-Path $env:TEMP ("nexadesk-soak-unit-" + $PID)
+if (Test-Path $soakTestStateDir) { Remove-Item -Path $soakTestStateDir -Recurse -Force }
+$markScript = Join-Path $scriptDir 'Mark-NexaDesk-Incident.ps1'
+& $markScript -Note 'Unit test marker check' -StateDirOverride $soakTestStateDir | Out-Null
+$markerFile = Join-Path $soakTestStateDir 'incident-markers.jsonl'
+Assert-True (Test-Path $markerFile -PathType Leaf) 'Mark-NexaDesk-Incident creates incident-markers.jsonl'
+$markerRaw = Get-Content -Path $markerFile -Raw
+Assert-True ($markerRaw -match 'Unit test marker check') 'Incident marker preserves note text cleanly'
+
+$fakeLog = Join-Path $soakTestStateDir 'fake-sunshine.log'
+@(
+    '[2026-11-30 00:13:45.642]: Warning: WSASendMsg() failed: 10055',
+    '[2026-11-30 00:25:47.796]: Error: NvEnc: frame 27567 encode wait timeout'
+) | Set-Content -Path $fakeLog -Encoding UTF8
+$soakScript = Join-Path $scriptDir 'Start-NexaDesk-Gaming-SoakTest.ps1'
+& $soakScript -DurationSeconds 2 -IntervalSeconds 1 -SunshineLogPath $fakeLog | Out-Null
+$latestReport = Get-ChildItem (Join-Path (Get-NexaDeskStateDir) 'soak-reports') -Directory | Sort-Object Name -Descending | Select-Object -First 1
+if ($latestReport -and (Test-Path (Join-Path $latestReport.FullName 'summary.json'))) {
+    $sum = Get-Content (Join-Path $latestReport.FullName 'summary.json') -Raw | ConvertFrom-Json
+    Assert-True ($sum.schemaVersion -eq 'nexadesk.soak.v2') 'Soak collector emits nexadesk.soak.v2 schema'
+    Assert-True ($sum.networkStats.clientIpProbe -ne '127.0.0.1') 'Soak collector never fabricates 127.0.0.1 as ClientIp'
+    Assert-True ($sum.sampleCount -ge 1) 'Soak collector records >= 1 sample at 1s interval'
+    Remove-Item -Path $latestReport.FullName -Recurse -Force -ErrorAction SilentlyContinue
+} else {
+    Assert-True $false 'Soak collector produced summary.json'
+}
+Remove-Item -Path $soakTestStateDir -Recurse -Force -ErrorAction SilentlyContinue
+
 Write-Host ''
 Write-Host ("POWERSHELL_TESTS_SUMMARY: PASSED={0} FAILED={1}" -f $passed, $failed)
 if ($failed -gt 0) { exit 1 } else { exit 0 }

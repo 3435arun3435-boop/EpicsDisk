@@ -1,7 +1,9 @@
 //! Stutter root-cause classification engine with confidence scoring and JSON/CSV export.
 //! Never guesses a network cause when telemetry shows GPU, VRAM, NVENC, or client bottlenecks.
 
-use crate::telemetry::{ClientOverlayMetrics, HostTelemetrySample, NetworkProbeSample};
+use crate::telemetry::{
+    ClientOverlayMetrics, HostTelemetrySample, NetworkProbeSample, SunshineStreamDiagnostics,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
@@ -50,6 +52,17 @@ pub fn classify_stutter_events(
     host: &HostTelemetrySample,
     net: Option<&NetworkProbeSample>,
     client: Option<&ClientOverlayMetrics>,
+) -> Vec<StutterEvent> {
+    classify_session_stutter_events(host, net, client, None)
+}
+
+/// Evaluates host telemetry, network metrics, optional Moonlight overlay metrics, and read-only
+/// Sunshine runtime diagnostics (e.g. `NvEnc encode wait timeout`, `WSASendMsg 10055`, concurrent sessions).
+pub fn classify_session_stutter_events(
+    host: &HostTelemetrySample,
+    net: Option<&NetworkProbeSample>,
+    client: Option<&ClientOverlayMetrics>,
+    sunshine_diag: Option<&SunshineStreamDiagnostics>,
 ) -> Vec<StutterEvent> {
     let mut events = Vec::new();
     let ts = host.timestamp_epoch_ms;
@@ -261,18 +274,176 @@ pub fn classify_stutter_events(
             before_after: None,
         });
     }
-    if !host.vb_cable_available {
+    if !host.vb_cable_available && (host.stream_active_udp || client.is_some()) {
         events.push(StutterEvent {
             timestamp_epoch_ms: ts,
             cause: StutterCause::AudioBufferUnderrun,
             confidence: ConfidenceLevel::Medium,
-            observed_metric: "vb_cable_available=false".to_string(),
+            observed_metric: "vb_cable_available=false (during stream)".to_string(),
             recommended_correction:
                 "Verify VB-CABLE virtual audio sink is present and configured in sunshine.conf."
                     .to_string(),
             correction_applied: false,
             before_after: None,
         });
+    }
+
+    // 5. Real Sunshine runtime anomalies missed by coarse 5-second GPU utilization averages
+    if let Some(diag) = sunshine_diag {
+        if diag.nvenc_encode_timeout_count > 0
+            || (diag.max_concurrent_sessions > 1 && diag.encoder_recreate_count > 0)
+        {
+            events.push(StutterEvent {
+                timestamp_epoch_ms: ts,
+                cause: StutterCause::NvencEncodingBottleneck,
+                confidence: ConfidenceLevel::High,
+                observed_metric: format!(
+                    "nvenc_encode_timeout_count={}, encoder_recreate_count={}, max_concurrent_sessions={}, hdr_capture={}",
+                    diag.nvenc_encode_timeout_count,
+                    diag.encoder_recreate_count,
+                    diag.max_concurrent_sessions,
+                    diag.hdr_capture_format_detected
+                ),
+                recommended_correction:
+                    "Limit streaming to 1 active Moonlight client at a time on GTX 1650 and disable Windows Auto HDR if encoder timeouts coincide with Display 4125 mode switches."
+                        .to_string(),
+                correction_applied: false,
+                before_after: None,
+            });
+        }
+        if diag.wsasend_enobufs_count > 0 {
+            events.push(StutterEvent {
+                timestamp_epoch_ms: ts,
+                cause: StutterCause::NetworkCongestion,
+                confidence: ConfidenceLevel::High,
+                observed_metric: format!(
+                    "wsasend_enobufs_10055_count={}, max_concurrent_sessions={}",
+                    diag.wsasend_enobufs_count, diag.max_concurrent_sessions
+                ),
+                recommended_correction:
+                    "Kernel UDP send buffer exhausted (WSAENOBUFS 10055): disconnect secondary concurrent stream and cap 2.4 GHz Wi-Fi bitrate to <= 8 Mbps."
+                        .to_string(),
+                correction_applied: false,
+                before_after: None,
+            });
+        }
+    }
+
+    // 6. Explicit Unknown / InsufficientData fallback when degraded stream or missing telemetry has no trigger
+    let stream_fps_degraded = client
+        .and_then(|c| c.stream_fps)
+        .is_some_and(|fps| fps > 0.0 && fps < 45.0);
+    let core_telemetry_missing = host.cpu_total_pct.is_none()
+        && host.gpu_util_pct.is_none()
+        && net.is_none()
+        && client.is_none();
+
+    if events.is_empty() && (stream_fps_degraded || core_telemetry_missing) {
+        events.push(StutterEvent {
+            timestamp_epoch_ms: ts,
+            cause: StutterCause::Unknown,
+            confidence: ConfidenceLevel::InsufficientData,
+            observed_metric: format!(
+                "stream_fps={:?}, cpu={:?}, gpu={:?}, net_present={}, client_present={}",
+                client.and_then(|c| c.stream_fps),
+                host.cpu_total_pct,
+                host.gpu_util_pct,
+                net.is_some(),
+                client.is_some()
+            ),
+            recommended_correction:
+                "Capture synchronized 1s host soak CSV, Sunshine log, and Moonlight performance overlay before attributing root cause."
+                    .to_string(),
+            correction_applied: false,
+            before_after: None,
+        });
+    }
+
+    events
+}
+
+/// Evaluates a chronological series of samples for gradual thermal, VRAM, or network drift
+/// that precedes sudden frame-pacing collapse in 20–30+ minute sessions.
+pub fn detect_gradual_degradation(
+    host_samples: &[HostTelemetrySample],
+    net_samples: &[NetworkProbeSample],
+) -> Vec<StutterEvent> {
+    let mut events = Vec::new();
+    if host_samples.len() >= 6 {
+        let third = host_samples.len() / 3;
+        let head = &host_samples[..third];
+        let tail = &host_samples[host_samples.len() - third..];
+        let latest_ts = host_samples.last().map_or(0, |s| s.timestamp_epoch_ms);
+
+        let avg = |vals: Vec<f32>| -> Option<f32> {
+            if vals.is_empty() {
+                None
+            } else {
+                Some(vals.iter().sum::<f32>() / vals.len() as f32)
+            }
+        };
+
+        let temp_head = avg(head.iter().filter_map(|s| s.gpu_temp_c).collect());
+        let temp_tail = avg(tail.iter().filter_map(|s| s.gpu_temp_c).collect());
+        if let (Some(t0), Some(t1)) = (temp_head, temp_tail) {
+            if (t1 - t0) >= 10.0 && t1 >= 78.0 {
+                events.push(StutterEvent {
+                    timestamp_epoch_ms: latest_ts,
+                    cause: StutterCause::ThermalOrPowerThrottling,
+                    confidence: ConfidenceLevel::Medium,
+                    observed_metric: format!("gradual_gpu_temp_drift={t0:.1}C->{t1:.1}C"),
+                    recommended_correction:
+                        "Gradual thermal creep observed across session; verify GPU fan curve and chassis ventilation before thermal limit."
+                            .to_string(),
+                    correction_applied: false,
+                    before_after: None,
+                });
+            }
+        }
+
+        let vram_head = avg(head.iter().filter_map(|s| s.vram_pressure_pct).collect());
+        let vram_tail = avg(tail.iter().filter_map(|s| s.vram_pressure_pct).collect());
+        if let (Some(v0), Some(v1)) = (vram_head, vram_tail) {
+            if (v1 - v0) >= 15.0 && v1 >= 82.0 {
+                events.push(StutterEvent {
+                    timestamp_epoch_ms: latest_ts,
+                    cause: StutterCause::VramPressure,
+                    confidence: ConfidenceLevel::Medium,
+                    observed_metric: format!("gradual_vram_creep={v0:.1}%->{v1:.1}%"),
+                    recommended_correction:
+                        "Gradual VRAM growth detected over sustained play; reduce game texture pool size to keep GTX 1650 below 85%."
+                            .to_string(),
+                    correction_applied: false,
+                    before_after: None,
+                });
+            }
+        }
+    }
+
+    if net_samples.len() >= 6 {
+        let third = net_samples.len() / 3;
+        let head = &net_samples[..third];
+        let tail = &net_samples[net_samples.len() - third..];
+        let jit0: Vec<f32> = head.iter().filter_map(|n| n.jitter_ms).collect();
+        let jit1: Vec<f32> = tail.iter().filter_map(|n| n.jitter_ms).collect();
+        if !jit0.is_empty() && !jit1.is_empty() {
+            let j0 = jit0.iter().sum::<f32>() / jit0.len() as f32;
+            let j1 = jit1.iter().sum::<f32>() / jit1.len() as f32;
+            if (j1 - j0) >= 12.0 && j1 >= 18.0 {
+                let latest_ts = host_samples.last().map_or(0, |s| s.timestamp_epoch_ms);
+                events.push(StutterEvent {
+                    timestamp_epoch_ms: latest_ts,
+                    cause: StutterCause::NetworkJitter,
+                    confidence: ConfidenceLevel::Medium,
+                    observed_metric: format!("gradual_jitter_drift={j0:.1}ms->{j1:.1}ms"),
+                    recommended_correction:
+                        "Wi-Fi jitter climbed over the session; avoid concurrent uploads/clients on 2.4 GHz or move to Ethernet/5 GHz."
+                            .to_string(),
+                    correction_applied: false,
+                    before_after: None,
+                });
+            }
+        }
     }
 
     events

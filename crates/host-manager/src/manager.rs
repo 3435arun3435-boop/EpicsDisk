@@ -5,7 +5,7 @@ use crate::capabilities::CapabilityProbe;
 use crate::desktop_audio::{audit_desktop_audio_pipeline, DesktopAudioAuditReport};
 use crate::error::{ErrorCode, HostError};
 use crate::gaming_profiles::{
-    recommend_gaming_profile, AdaptiveProfileRecommendation, GamingQualityPreset,
+    recommend_gaming_profile_with_diagnostics, AdaptiveProfileRecommendation, GamingQualityPreset,
 };
 use crate::model::{
     CapabilityStatus, DesktopStatusSnapshot, DiagnosticEvent, EngineHealth, EngineId, EngineMode,
@@ -21,8 +21,11 @@ use crate::process::{
     read_powershell_launcher_state, redact_sensitive_text, AtomicStateStore, OwnershipRegistry,
     ProcessController,
 };
-use crate::stutter::{classify_stutter_events, StutterEvent, StutterHistory};
-use crate::telemetry::{collect_live_telemetry, HostTelemetrySample, CLIENT_TELEMETRY_UNAVAILABLE};
+use crate::stutter::{classify_session_stutter_events, StutterEvent, StutterHistory};
+use crate::telemetry::{
+    collect_live_telemetry, read_live_sunshine_log_diagnostics, record_incident_marker,
+    HostTelemetrySample, IncidentMarker, SunshineStreamDiagnostics, CLIENT_TELEMETRY_UNAVAILABLE,
+};
 use crate::virtual_gamepad::{VirtualGamepadMatrix, VirtualGamepadRegistry};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
@@ -30,13 +33,15 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 const MAX_DIAGNOSTIC_EVENTS: usize = 128;
 
-/// Combined host telemetry, stutter events, and active profile advice.
+/// Combined host telemetry, stutter events, Sunshine stream diagnostics, and active profile advice.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct GamingTelemetryReport {
     pub sample: HostTelemetrySample,
     pub detected_stutters: Vec<StutterEvent>,
     pub recent_stutter_history: Vec<StutterEvent>,
     pub recommended_profile: AdaptiveProfileRecommendation,
+    #[serde(default)]
+    pub sunshine_diagnostics: Option<SunshineStreamDiagnostics>,
 }
 
 /// Coordinates engine lifecycle, session visibility, permissions, diagnostics, and emergency stop.
@@ -617,20 +622,27 @@ impl HostManager {
             (sample, is_24)
         };
 
-        let detected = classify_stutter_events(&sample, None, None);
+        let sunshine_diag = if self.is_production_runtime {
+            read_live_sunshine_log_diagnostics()
+        } else {
+            None
+        };
+        let detected = classify_session_stutter_events(&sample, None, None, sunshine_diag.as_ref());
         self.stutter_history.push_all(detected.clone());
-        let rec = recommend_gaming_profile(
+        let rec = recommend_gaming_profile_with_diagnostics(
             GamingQualityPreset::Balanced,
             &sample,
             None,
             is_24ghz,
             false,
+            sunshine_diag.as_ref(),
         );
         GamingTelemetryReport {
             sample,
             detected_stutters: detected,
             recent_stutter_history: self.stutter_history.events(),
             recommended_profile: rec,
+            sunshine_diagnostics: sunshine_diag,
         }
     }
 
@@ -688,7 +700,28 @@ impl HostManager {
             .wifi_band
             .as_deref()
             .is_some_and(|b| b.contains("2.4"));
-        recommend_gaming_profile(preset, &report.sample, None, is_24ghz, false)
+        recommend_gaming_profile_with_diagnostics(
+            preset,
+            &report.sample,
+            None,
+            is_24ghz,
+            false,
+            report.sunshine_diagnostics.as_ref(),
+        )
+    }
+
+    /// Records a timestamped user-triggered stutter/incident marker without disturbing gameplay.
+    pub fn mark_incident(&mut self, note: Option<String>) -> Result<IncidentMarker, HostError> {
+        let marker = record_incident_marker(note.as_deref(), None)?;
+        self.record_event(
+            "WARN",
+            "incident_marker",
+            &format!(
+                "Incident marker pinned at {}: {}",
+                marker.timestamp_epoch_ms, marker.note
+            ),
+        );
+        Ok(marker)
     }
 
     /// Returns a read-only audit of all registered virtual gamepad backends without modifying drivers.

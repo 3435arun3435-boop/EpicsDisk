@@ -81,6 +81,7 @@ fn print_help() {
            --start-desktop         Returns explicit NOT_IMPLEMENTED until Desktop HDR/audio fixes land\n  \
            --stop-desktop          Returns explicit NOT_IMPLEMENTED\n  \
            --telemetry             Collect live GPU/VRAM/NVENC/CPU/audio telemetry & stutter events\n  \
+           --mark-incident [note]  Record non-blocking timestamped stutter marker without restarting streams\n  \
            --network-paths         Discover LAN/Ethernet/VPN paths and evaluate failover state\n  \
            --recommend-profile [p] Recommend adaptive settings (quality|balanced|smooth|low-latency)\n  \
            --session-status        Query current session permissions and indicator state\n  \
@@ -149,6 +150,15 @@ fn main() {
         #[cfg(windows)]
         Some("--telemetry") => {
             std::process::exit(run_ipc_cli(IpcCommand::GetGamingTelemetry, false))
+        }
+        #[cfg(windows)]
+        Some("--mark-incident") => {
+            let note = if args.len() > 1 {
+                Some(args[1..].join(" "))
+            } else {
+                None
+            };
+            std::process::exit(run_ipc_cli(IpcCommand::MarkIncident(note), false))
         }
         #[cfg(windows)]
         Some("--network-paths") => {

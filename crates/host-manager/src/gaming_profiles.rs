@@ -1,7 +1,7 @@
 //! Adaptive gaming profile recommender tailored for GTX 1650 (4 GB VRAM),
 //! i7-4790S, 16 GB DDR3, and real measured LAN/VPN capacity.
 
-use crate::telemetry::{HostTelemetrySample, NetworkProbeSample};
+use crate::telemetry::{HostTelemetrySample, NetworkProbeSample, SunshineStreamDiagnostics};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -40,12 +40,37 @@ pub fn recommend_gaming_profile(
     is_wifi_24ghz: bool,
     client_hdr_supported: bool,
 ) -> AdaptiveProfileRecommendation {
+    recommend_gaming_profile_with_diagnostics(
+        requested,
+        host,
+        net,
+        is_wifi_24ghz,
+        client_hdr_supported,
+        None,
+    )
+}
+
+/// Recommendation variant incorporating Sunshine runtime session & encoder timeout diagnostics.
+pub fn recommend_gaming_profile_with_diagnostics(
+    requested: GamingQualityPreset,
+    host: &HostTelemetrySample,
+    net: Option<&NetworkProbeSample>,
+    is_wifi_24ghz: bool,
+    client_hdr_supported: bool,
+    sunshine_diag: Option<&SunshineStreamDiagnostics>,
+) -> AdaptiveProfileRecommendation {
     let mut warnings = Vec::new();
     let vram_high = host.vram_pressure_pct.is_some_and(|p| p >= 85.0);
     let net_bad = net.is_some_and(|n| {
         n.jitter_ms.unwrap_or(0.0) >= 20.0
             || n.packet_loss_pct.unwrap_or(0.0) >= 1.5
             || n.p95_rtt_ms.unwrap_or(0.0) >= 80.0
+    });
+    let dual_sessions = sunshine_diag.is_some_and(|d| d.max_concurrent_sessions > 1);
+    let nvenc_stalled = sunshine_diag.is_some_and(|d| {
+        d.nvenc_encode_timeout_count > 0
+            || d.wsasend_enobufs_count > 0
+            || d.hdr_capture_format_detected
     });
 
     if vram_high {
@@ -64,10 +89,22 @@ pub fn recommend_gaming_profile(
                 .to_string(),
         );
     }
+    if dual_sessions {
+        warnings.push(
+            "Multiple concurrent Sunshine sessions detected: dual NVENC encoders + shared 72.2 Mbps 2.4 GHz Wi-Fi cause frame timeouts and WSAENOBUFS 10055 drops; stream to 1 Moonlight client at a time."
+                .to_string(),
+        );
+    }
+    if nvenc_stalled {
+        warnings.push(
+            "Observed NVENC timeout or Auto-HDR FP16 capture transition: disable Windows Auto HDR during GTX 1650 streaming if encoder stalls recur (requires owner approval)."
+                .to_string(),
+        );
+    }
 
     match requested {
         GamingQualityPreset::Quality => {
-            let can_2k = !vram_high && !net_bad && !is_wifi_24ghz;
+            let can_2k = !vram_high && !net_bad && !is_wifi_24ghz && !dual_sessions;
             let (res, bitrate, fps, note) = if can_2k {
                 (
                     "2560x1440".to_string(),
@@ -109,7 +146,13 @@ pub fn recommend_gaming_profile(
             resolution: "1920x1080".to_string(),
             stream_fps_target: 60,
             expected_game_fps_note: "Targets steady 60 Hz pacing on 1080p; reduce in-game graphics if GTX 1650 falls below 50 FPS.".to_string(),
-            bitrate_kbps: if net_bad || is_wifi_24ghz { 9_000 } else { 14_000 },
+            bitrate_kbps: if dual_sessions {
+                6_000
+            } else if net_bad || is_wifi_24ghz {
+                8_500
+            } else {
+                14_000
+            },
             codec: "hevc_nvenc".to_string(),
             frame_pacing: "balanced".to_string(),
             audio_fx_on: true,

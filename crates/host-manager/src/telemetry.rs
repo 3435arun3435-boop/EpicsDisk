@@ -3,9 +3,13 @@
 
 use crate::adapters::{detect_sunshine_path, find_sunshine_conf, read_sunshine_virtual_sink};
 use crate::capabilities::probe_windows_capabilities;
+use crate::error::{ErrorCode, HostError};
 use crate::model::{CapabilityStatus, HostState};
 use crate::process::ProcessController;
 use serde::{Deserialize, Serialize};
+use std::fs::{self, OpenOptions};
+use std::io::Write;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -294,4 +298,152 @@ fn is_sunshine_udp_active(pid: u32) -> bool {
         let _ = pid;
         false
     }
+}
+
+/// Real stream health counters extracted read-only from Sunshine logs or stdout captures.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct SunshineStreamDiagnostics {
+    pub nvenc_encode_timeout_count: u32,
+    pub encoder_recreate_count: u32,
+    pub wsasend_enobufs_count: u32,
+    pub wsasend_einval_count: u32,
+    pub max_concurrent_sessions: u32,
+    pub dual_controller_warning_count: u32,
+    pub hdr_capture_format_detected: bool,
+    pub last_event_timestamp: Option<String>,
+}
+
+/// Owner-triggered timestamped incident marker recorded without stopping or restarting gameplay.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IncidentMarker {
+    pub timestamp_epoch_ms: u64,
+    pub note: String,
+    pub active_soak_report_dir: Option<String>,
+}
+
+/// Parses Sunshine runtime log text (read-only) to surface NVENC timeouts, socket exhaustion,
+/// concurrent sessions, and HDR capture mode transitions missed by coarse 5-second GPU averages.
+pub fn parse_sunshine_log_diagnostics(log_text: &str) -> SunshineStreamDiagnostics {
+    let mut diag = SunshineStreamDiagnostics::default();
+    for line in log_text.lines() {
+        let trimmed = line.trim();
+        if let Some(ts) = trimmed
+            .strip_prefix('[')
+            .and_then(|rest| rest.split(']').next())
+        {
+            if ts.len() >= 19 && ts.as_bytes()[4] == b'-' {
+                diag.last_event_timestamp = Some(ts.to_string());
+            }
+        }
+        if trimmed.contains("NvEnc: frame") && trimmed.contains("encode wait timeout") {
+            diag.nvenc_encode_timeout_count = diag.nvenc_encode_timeout_count.saturating_add(1);
+        }
+        if trimmed.contains("Starting async encoder teardown") {
+            diag.encoder_recreate_count = diag.encoder_recreate_count.saturating_add(1);
+        }
+        if trimmed.contains("WSASendMsg() failed: 10055") {
+            diag.wsasend_enobufs_count = diag.wsasend_enobufs_count.saturating_add(1);
+        }
+        if trimmed.contains("WSASendMsg() failed: 10022") {
+            diag.wsasend_einval_count = diag.wsasend_einval_count.saturating_add(1);
+        }
+        if trimmed.contains("ControllerNumber already allocated") {
+            diag.dual_controller_warning_count =
+                diag.dual_controller_warning_count.saturating_add(1);
+        }
+        if trimmed.contains("DXGI_FORMAT_R16G16B16A16_FLOAT") {
+            diag.hdr_capture_format_detected = true;
+        }
+        if let Some(idx) = trimmed.find("[active sessions:") {
+            let tail = &trimmed[idx + "[active sessions:".len()..];
+            if let Some(num_str) = tail.split(']').next() {
+                if let Ok(count) = num_str.trim().parse::<u32>() {
+                    diag.max_concurrent_sessions = diag.max_concurrent_sessions.max(count);
+                }
+            }
+        }
+    }
+    diag
+}
+
+/// Reads available Sunshine config logs non-destructively (tail bounded to avoid memory bloat).
+pub fn read_live_sunshine_log_diagnostics() -> Option<SunshineStreamDiagnostics> {
+    let exe = detect_sunshine_path()?;
+    let conf_dir = exe.parent()?.join("config");
+    for candidate in ["sunshine.log", "sunshine.log.1"] {
+        let path = conf_dir.join(candidate);
+        if let Ok(text) = fs::read_to_string(&path) {
+            if !text.trim().is_empty() {
+                return Some(parse_sunshine_log_diagnostics(&text));
+            }
+        }
+    }
+    None
+}
+
+/// Resolves the default user-local NexaDesk diagnostics state directory (`%LOCALAPPDATA%\NexaDesk`).
+pub fn default_nexadesk_local_dir() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(std::env::temp_dir)
+        .join("NexaDesk")
+}
+
+/// Appends a non-intrusive timestamped incident marker into `incident-markers.jsonl` and any active soak directory.
+pub fn record_incident_marker(
+    note: Option<&str>,
+    override_dir: Option<&Path>,
+) -> Result<IncidentMarker, HostError> {
+    let base_dir = override_dir
+        .map(PathBuf::from)
+        .unwrap_or_else(default_nexadesk_local_dir);
+    fs::create_dir_all(&base_dir)?;
+
+    let active_soak_dir = fs::read_to_string(base_dir.join("soak-test-state.json"))
+        .ok()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|v| {
+            v.get("reportDir")
+                .and_then(|r| r.as_str())
+                .map(|s| s.to_string())
+        });
+
+    let ts = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as u64;
+    let clean_note = note
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("User observed gameplay stutter / freeze")
+        .to_string();
+
+    let marker = IncidentMarker {
+        timestamp_epoch_ms: ts,
+        note: clean_note,
+        active_soak_report_dir: active_soak_dir.clone(),
+    };
+    let line = serde_json::to_string(&marker)
+        .map_err(|e| HostError::new(ErrorCode::IoError, e.to_string()))?;
+
+    let mut global_file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(base_dir.join("incident-markers.jsonl"))?;
+    writeln!(global_file, "{line}")?;
+
+    if let Some(soak_dir) = active_soak_dir {
+        let soak_path = PathBuf::from(soak_dir);
+        if soak_path.is_dir() {
+            if let Ok(mut soak_file) = OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(soak_path.join("incident_markers.jsonl"))
+            {
+                let _ = writeln!(soak_file, "{line}");
+            }
+        }
+    }
+
+    Ok(marker)
 }

@@ -1,6 +1,6 @@
 # NexaDesk — 30-Minute Real-Gameplay Gaming Stability Soak Test Runbook
 
-**Status:** **`PENDING USER RUN`** *(Host collector [Start-NexaDesk-Gaming-SoakTest.ps1](../../scripts/windows/Start-NexaDesk-Gaming-SoakTest.ps1) and [Stop-NexaDesk-Gaming-SoakTest.ps1](../../scripts/windows/Stop-NexaDesk-Gaming-SoakTest.ps1) implemented & short-run verified; 30-minute physical user session awaits manual execution on `Private` Wi-Fi.)*
+**Status:** **`FIX IMPLEMENTED — PHYSICAL RETEST PENDING`** *(Host collector [Start-NexaDesk-Gaming-SoakTest.ps1](../../scripts/windows/Start-NexaDesk-Gaming-SoakTest.ps1) upgraded to low-overhead `1s` sampling with live Sunshine log anomaly tailing, ADB `wlan0` peer auto-discovery, `COLLECTION_GAP` detection, and non-blocking [Mark-NexaDesk-Incident.ps1](../../scripts/windows/Mark-NexaDesk-Incident.ps1); follow [STUTTER_PHYSICAL_REVALIDATION_PLAN.md](STUTTER_PHYSICAL_REVALIDATION_PLAN.md) for 5-min, 20-min, and repeat 30-min validation.)*
 
 ---
 
@@ -18,7 +18,13 @@
 Start the host diagnostic logger before launching your game:
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File ".\scripts\windows\Start-NexaDesk-Gaming-SoakTest.ps1" -DurationMinutes 30 -IntervalSeconds 5 -ClientIp "<ANDROID_LAN_IP>" -GameProcess "<game_exe_name>"
+powershell -ExecutionPolicy Bypass -File ".\scripts\windows\Start-NexaDesk-Gaming-SoakTest.ps1" -DurationMinutes 30 -IntervalSeconds 1 -GameProcess "<game_exe_name>" -AsBackground
+```
+
+Tap anytime during play if a stutter occurs (does not interrupt Sunshine):
+
+```powershell
+.\scripts\windows\Mark-NexaDesk-Incident.ps1 -Note "stutter observed"
 ```
 
 Outputs are written continuously to `%LOCALAPPDATA%\NexaDesk\soak-reports\<timestamp>\`:
