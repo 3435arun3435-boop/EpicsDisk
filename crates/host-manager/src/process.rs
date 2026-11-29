@@ -351,6 +351,8 @@ impl ProcessController for OsProcessController {
 
             let status = Command::new("taskkill")
                 .args(["/PID", &record.pid.to_string(), "/F"])
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
                 .status()
                 .map_err(|e| HostError::new(ErrorCode::ProcessStopFailed, e.to_string()))?;
 

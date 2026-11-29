@@ -172,9 +172,9 @@ impl EngineAdapter for GamingSunshineAdapter {
         let is_managed = registry.is_managed_pid(Self::OWNERSHIP_KEY, pid);
         let port_ok = if self.probe_live_ports {
             let ip = lan_ip.unwrap_or("127.0.0.1");
-            probe_tcp_port(ip, 47989)
-                || probe_tcp_port("127.0.0.1", 47989)
-                || probe_tcp_port(ip, 47984)
+            [47989, 47984, 48010]
+                .iter()
+                .any(|&p| probe_tcp_port(ip, p) || probe_tcp_port("127.0.0.1", p))
         } else {
             lan_ip
                 .map(|ip| probe_tcp_port(ip, 47989))

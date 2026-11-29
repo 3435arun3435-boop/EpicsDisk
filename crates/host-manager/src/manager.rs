@@ -286,19 +286,23 @@ impl HostManager {
         } else {
             GamingActionOutcome::HostReady
         };
+        let pid_label = snap
+            .gaming_pid
+            .map(|p| p.to_string())
+            .unwrap_or_else(|| "none".to_string());
         let message = match outcome {
             GamingActionOutcome::HostAlreadyRunning => format!(
-                "HOST_ALREADY_RUNNING: Existing Sunshine PID {:?} preserved ({})",
-                snap.gaming_pid, snap.connection_status
+                "HOST_ALREADY_RUNNING: Existing Sunshine PID {} preserved ({})",
+                pid_label, snap.connection_status
             ),
             GamingActionOutcome::ConnectionNeedsAttention => format!(
-                "CONNECTION_NEEDS_ATTENTION: Managed Sunshine PID {:?} started on {}, network profile requires attention",
-                snap.gaming_pid,
+                "CONNECTION_NEEDS_ATTENTION: Managed Sunshine PID {} started on {}, network profile requires attention",
+                pid_label,
                 snap.local_lan_ip.as_deref().unwrap_or("unknown")
             ),
             _ => format!(
-                "HOST_READY: Managed Sunshine PID {:?} ready on {}",
-                snap.gaming_pid,
+                "HOST_READY: Managed Sunshine PID {} ready on {}",
+                pid_label,
                 snap.local_lan_ip.as_deref().unwrap_or("unknown")
             ),
         };
