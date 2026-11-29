@@ -4,6 +4,12 @@ All notable NexaDesk changes are recorded here. Entries describe committed, revi
 
 ## [Unreleased]
 
+### Added — 2026-11-29 (Phase 2 VB-CABLE headless audio & ViGEmBus Android USB OTG XInput gamepad POC)
+- Verified WHQL-signed `VB-CABLE` (`CABLE Input (VB-Audio Virtual Cable)`, `CABLE In 16ch`) with Sunshine `virtual_sink`, resolving `0x80070490` and delivering live `Opus 48 kHz, 2 channels, 96 kbps` audio on `moto g34 5G` without physical speakers/headphones attached.
+- Installed user-approved EOL `ViGEmBus v1.22.0` (`ViGEmBus.sys` `249400` bytes, `Nefarius Virtual Gamepad Emulation Bus` `Status: OK`, zero Sunshine startup warnings) for Phase 2 testing only (retaining `Alia5/VIIPER` as Phase 3/5 production target).
+- Executed end-to-end Android USB OTG XInput gamepad test (`PAD-02` **PASS**): `moto g34 5G` (`10.227.248.32`) -> `Moonlight Android` -> `Sunshine` (`Gamepad 0 will be Xbox 360 controller`) -> `ViGEmBus` (`USB\VID_045E&PID_028E\01` `Status: OK` under `ROOT\SYSTEM\0001`) -> `SDL3` (`phase2_sdl3_probe.exe` & `testcontroller.exe` `XInput#0`, resting axes `0`, `Rumble Pulse: true`) + real PC gameplay (`"working perfect"`).
+- Updated Phase 2 tracking, acceptance, controller/haptics, matrix, and continuation docs (`~84%` Phase 2 estimate).
+
 ### Added — 2026-11-28 (Phase 2 USB Xbox 360 probe, readiness scripts & Desktop loopback POCs)
 - Added non-invasive Phase 2 hardware verification tools `scripts/phase2_sdl3_probe.c` and `scripts/phase2_hardware_check.ps1`.
 - Executed `phase2_sdl3_probe.c` against live USB `Xbox 360 Controller for Windows` (`0x045e:0x028e`, `xusb22`): verified `type=xbox360`, resting axes `0`, `CAP_RUMBLE=true`, `SDL_RumbleGamepad=true`, `CAP_TRIGGER_RUMBLE=false` (`unsupported` as expected) — closing `PAD-07` SDL3 Windows probe (`PASS`).
