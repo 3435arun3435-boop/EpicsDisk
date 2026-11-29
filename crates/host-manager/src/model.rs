@@ -3,6 +3,40 @@
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+/// Runtime state of the persistent Native Host Manager daemon/server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ManagerRuntimeState {
+    NotRunning,
+    Starting,
+    Ready,
+    Degraded,
+    Stopping,
+    Stopped,
+    Error,
+}
+
+/// Ownership classification of a running host engine process.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum OwnershipKind {
+    #[default]
+    ManagedByNative,
+    PowershellLauncher,
+    ExternalUnmanaged,
+}
+
+/// Explicit Gaming lifecycle outcome codes returned over IPC.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum GamingActionOutcome {
+    HostReady,
+    HostAlreadyRunning,
+    UnmanagedProcessRefused,
+    ConnectionNeedsAttention,
+    Stopped,
+}
+
 /// Host Manager lifecycle state per `docs/phase-3/HOST_LIFECYCLE_AND_IPC.md`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -133,20 +167,60 @@ pub struct SessionStatus {
     pub network_profile: Option<String>,
 }
 
+/// Live runtime telemetry for the backing streaming engine (sanitized).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub struct RuntimeEngineDetails {
+    pub executable_path: Option<String>,
+    pub config_path: Option<String>,
+    pub version: Option<String>,
+    pub binding_mode: Option<String>,
+    pub tcp_ports: Vec<u16>,
+    pub udp_ports: Vec<u16>,
+    pub ownership: Option<OwnershipKind>,
+}
+
+/// Action outcome wrapper returned by StartGaming / StopGaming over IPC.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GamingActionResult {
+    pub outcome: GamingActionOutcome,
+    pub message: String,
+    pub session: SessionStatus,
+    pub details: RuntimeEngineDetails,
+    pub warnings: Vec<String>,
+}
+
+/// Honest Desktop engine availability and limitation status returned by GetDesktopStatus.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DesktopStatusSnapshot {
+    pub engine_id: EngineId,
+    pub health: EngineHealth,
+    pub available: bool,
+    pub live_launch_supported: bool,
+    pub pid: Option<u32>,
+    pub status_code: String,
+    pub message: String,
+    pub limits: Vec<String>,
+}
+
 /// Summary status snapshot returned by `GetHostStatus`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HostStatusSnapshot {
     pub protocol_version: String,
+    pub runtime_state: ManagerRuntimeState,
     pub host_state: HostState,
     pub active_mode: Option<EngineMode>,
     pub gaming_health: EngineHealth,
     pub gaming_pid: Option<u32>,
     pub gaming_managed_by_nexadesk: bool,
+    pub gaming_ownership: Option<OwnershipKind>,
+    pub gaming_details: RuntimeEngineDetails,
     pub desktop_health: EngineHealth,
     pub desktop_pid: Option<u32>,
     pub desktop_managed_by_nexadesk: bool,
+    pub desktop_live_launch_supported: bool,
     pub local_lan_ip: Option<String>,
     pub network_profile: Option<String>,
+    pub connection_status: String,
     pub visible_session_indicator: bool,
     pub gaming_baseline: GamingProfileConfig,
     pub warnings: Vec<String>,

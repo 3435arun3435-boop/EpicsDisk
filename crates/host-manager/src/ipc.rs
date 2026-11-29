@@ -1,15 +1,17 @@
 //! Restricted local IPC boundary (`\\.\pipe\nexadesk-host-manager` on Windows).
-//! Strictly rejects unauthenticated, non-local, malformed, or arbitrary command payloads.
+//! Enforces current-user DACL (`D:(A;;GA;;;<USER_SID>)`), `PIPE_REJECT_REMOTE_CLIENTS`,
+//! single-instance server mutex protection, and a strict command allowlist.
 
 use crate::error::{ErrorCode, HostError};
 use crate::manager::HostManager;
-use crate::model::SessionPermissions;
+use crate::model::{ManagerRuntimeState, SessionPermissions};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 pub const PROTOCOL_VERSION: &str = "1.0";
 pub const MAX_IPC_MESSAGE_BYTES: usize = 64 * 1024;
 pub const WINDOWS_PIPE_NAME: &str = r"\\.\pipe\nexadesk-host-manager";
+pub const WINDOWS_RUNTIME_MUTEX_NAME: &str = r"Local\NexaDeskHostManagerRuntimeMutex";
 
 /// Strict allowlist of high-level commands. Arbitrary exec/shell forwarding is disallowed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -19,11 +21,13 @@ pub enum IpcCommand {
     GetCapabilities,
     StartGaming,
     StopGaming,
+    GetDesktopStatus,
     StartDesktop,
     StopDesktop,
     GetSessionStatus,
     SetSessionPermissions(SessionPermissions),
     EmergencyDisconnect,
+    ShutdownManager,
 }
 
 /// Versioned IPC request envelope.
@@ -59,57 +63,83 @@ pub fn handle_ipc_frame(
     caller: CallerContext,
     manager: &mut HostManager,
 ) -> IpcResponse {
+    let (resp, _) = handle_ipc_frame_with_control(raw_bytes, caller, manager);
+    resp
+}
+
+fn handle_ipc_frame_with_control(
+    raw_bytes: &[u8],
+    caller: CallerContext,
+    manager: &mut HostManager,
+) -> (IpcResponse, bool) {
     if raw_bytes.is_empty() || raw_bytes.len() > MAX_IPC_MESSAGE_BYTES {
-        return error_response(
-            "",
-            HostError::new(
-                ErrorCode::InvalidIpcRequest,
-                "IPC message empty or exceeds 64 KiB frame limit",
+        return (
+            error_response(
+                "",
+                HostError::new(
+                    ErrorCode::InvalidIpcRequest,
+                    "IPC message empty or exceeds 64 KiB frame limit",
+                ),
             ),
+            false,
         );
     }
 
     if !caller.is_local || !caller.same_user_sid {
-        return error_response(
-            "",
-            HostError::new(
-                ErrorCode::UnauthorizedCaller,
-                "Unauthorized caller: local current-user privilege boundary required",
+        return (
+            error_response(
+                "",
+                HostError::new(
+                    ErrorCode::UnauthorizedCaller,
+                    "Unauthorized caller: local current-user privilege boundary required",
+                ),
             ),
+            false,
         );
     }
 
     let req: IpcRequest = match serde_json::from_slice(raw_bytes) {
         Ok(r) => r,
         Err(e) => {
-            return error_response(
-                "",
-                HostError::new(
-                    ErrorCode::InvalidIpcRequest,
-                    format!("Invalid or non-allowlisted IPC request: {e}"),
+            return (
+                error_response(
+                    "",
+                    HostError::new(
+                        ErrorCode::InvalidIpcRequest,
+                        format!("Invalid or non-allowlisted IPC request: {e}"),
+                    ),
                 ),
+                false,
             );
         }
     };
 
     if req.protocol_version != PROTOCOL_VERSION {
-        return error_response(
-            &req.request_id,
-            HostError::new(
-                ErrorCode::InvalidIpcRequest,
-                format!("Unsupported protocol_version '{}'", req.protocol_version),
+        return (
+            error_response(
+                &req.request_id,
+                HostError::new(
+                    ErrorCode::InvalidIpcRequest,
+                    format!("Unsupported protocol_version '{}'", req.protocol_version),
+                ),
             ),
+            false,
         );
     }
 
     if req.request_id.trim().is_empty() || req.request_id.len() > 128 {
-        return error_response(
-            "",
-            HostError::new(ErrorCode::InvalidIpcRequest, "Invalid request_id"),
+        return (
+            error_response(
+                "",
+                HostError::new(ErrorCode::InvalidIpcRequest, "Invalid request_id"),
+            ),
+            false,
         );
     }
 
-    dispatch_command(req, manager)
+    let is_shutdown = matches!(req.action, IpcCommand::ShutdownManager);
+    let resp = dispatch_command(req, manager);
+    (resp, is_shutdown)
 }
 
 fn dispatch_command(req: IpcRequest, manager: &mut HostManager) -> IpcResponse {
@@ -122,11 +152,14 @@ fn dispatch_command(req: IpcRequest, manager: &mut HostManager) -> IpcResponse {
             serde_json::to_value(manager.get_capabilities()).map_err(ser_err)
         }
         IpcCommand::StartGaming => manager
-            .start_gaming()
+            .start_gaming_action()
             .and_then(|v| serde_json::to_value(v).map_err(ser_err)),
         IpcCommand::StopGaming => manager
             .stop_gaming()
             .and_then(|v| serde_json::to_value(v).map_err(ser_err)),
+        IpcCommand::GetDesktopStatus => {
+            serde_json::to_value(manager.get_desktop_status()).map_err(ser_err)
+        }
         IpcCommand::StartDesktop => manager
             .start_desktop()
             .and_then(|v| serde_json::to_value(v).map_err(ser_err)),
@@ -142,6 +175,13 @@ fn dispatch_command(req: IpcRequest, manager: &mut HostManager) -> IpcResponse {
         IpcCommand::EmergencyDisconnect => manager
             .emergency_disconnect()
             .and_then(|v| serde_json::to_value(v).map_err(ser_err)),
+        IpcCommand::ShutdownManager => {
+            manager.runtime_state = ManagerRuntimeState::Stopping;
+            Ok(serde_json::json!({
+                "runtime_state": "STOPPING",
+                "message": "NexaDesk Native Host Manager stopping gracefully (active streaming engines untouched)"
+            }))
+        }
     };
 
     match res {
@@ -170,11 +210,69 @@ fn ser_err(err: serde_json::Error) -> HostError {
     HostError::new(ErrorCode::IoError, err.to_string())
 }
 
-/// Runs a single local Windows Named Pipe request cycle restricted to the current user's SID.
+/// Returns the hardened Windows Named Pipe mode flags including `PIPE_REJECT_REMOTE_CLIENTS`.
 #[cfg(windows)]
-pub fn serve_single_pipe_request(
+pub fn required_pipe_mode_flags() -> u32 {
+    use windows_sys::Win32::System::Pipes::{
+        PIPE_READMODE_MESSAGE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_MESSAGE, PIPE_WAIT,
+    };
+    PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS
+}
+
+/// RAII single-instance mutex guard preventing two runtime servers on the same pipe.
+#[cfg(windows)]
+pub struct SingleInstanceGuard {
+    handle: windows_sys::Win32::Foundation::HANDLE,
+}
+
+#[cfg(windows)]
+impl SingleInstanceGuard {
+    pub fn acquire(mutex_name: &str) -> Result<Self, HostError> {
+        use std::ffi::OsStr;
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::Foundation::{CloseHandle, GetLastError, ERROR_ALREADY_EXISTS};
+        use windows_sys::Win32::System::Threading::CreateMutexW;
+
+        let wide: Vec<u16> = OsStr::new(mutex_name)
+            .encode_wide()
+            .chain(Some(0))
+            .collect();
+        unsafe {
+            let handle = CreateMutexW(std::ptr::null(), 0, wide.as_ptr());
+            if handle.is_null() {
+                return Err(HostError::from(std::io::Error::last_os_error()));
+            }
+            if GetLastError() == ERROR_ALREADY_EXISTS {
+                CloseHandle(handle);
+                return Err(HostError::new(
+                    ErrorCode::DuplicateServer,
+                    format!("DUPLICATE_SERVER: Another instance already holds {mutex_name}"),
+                ));
+            }
+            Ok(Self { handle })
+        }
+    }
+}
+
+#[cfg(windows)]
+impl Drop for SingleInstanceGuard {
+    fn drop(&mut self) {
+        use windows_sys::Win32::Foundation::CloseHandle;
+        unsafe {
+            if !self.handle.is_null() {
+                CloseHandle(self.handle);
+            }
+        }
+    }
+}
+
+/// Runs a persistent multi-client local Windows Named Pipe server loop until `ShutdownManager` or `max_requests`.
+#[cfg(windows)]
+pub fn serve_pipe_loop(
     pipe_name: &str,
+    mutex_name: Option<&str>,
     manager: &mut HostManager,
+    max_requests: Option<usize>,
 ) -> Result<(), HostError> {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
@@ -182,12 +280,18 @@ pub fn serve_single_pipe_request(
     use windows_sys::Win32::Security::Authorization::ConvertStringSecurityDescriptorToSecurityDescriptorW;
     use windows_sys::Win32::Security::SECURITY_ATTRIBUTES;
     use windows_sys::Win32::Storage::FileSystem::{
-        FlushFileBuffers, ReadFile, WriteFile, PIPE_ACCESS_DUPLEX,
+        FlushFileBuffers, ReadFile, WriteFile, FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX,
     };
     use windows_sys::Win32::System::Pipes::{
         ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeClientProcessId,
-        PIPE_READMODE_MESSAGE, PIPE_TYPE_MESSAGE, PIPE_WAIT,
     };
+
+    let _instance_guard = match mutex_name {
+        Some(m) => Some(SingleInstanceGuard::acquire(m)?),
+        None => None,
+    };
+
+    manager.runtime_state = ManagerRuntimeState::Starting;
 
     let sddl = current_user_only_sddl()?;
     let sddl_w: Vec<u16> = OsStr::new(&sddl).encode_wide().chain(Some(0)).collect();
@@ -202,13 +306,14 @@ pub fn serve_single_pipe_request(
             std::ptr::null_mut(),
         ) == 0
         {
+            manager.runtime_state = ManagerRuntimeState::Error;
             return Err(HostError::new(
                 ErrorCode::PermissionDenied,
                 "Failed to construct current-user Named Pipe security descriptor",
             ));
         }
 
-        let mut sa = SECURITY_ATTRIBUTES {
+        let sa = SECURITY_ATTRIBUTES {
             nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
             lpSecurityDescriptor: sd,
             bInheritHandle: 0,
@@ -216,101 +321,187 @@ pub fn serve_single_pipe_request(
 
         let pipe: HANDLE = CreateNamedPipeW(
             pipe_w.as_ptr(),
-            PIPE_ACCESS_DUPLEX,
-            PIPE_TYPE_MESSAGE | PIPE_READMODE_MESSAGE | PIPE_WAIT,
+            PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE,
+            required_pipe_mode_flags(),
             1,
             MAX_IPC_MESSAGE_BYTES as u32,
             MAX_IPC_MESSAGE_BYTES as u32,
             5_000,
-            &mut sa,
+            &sa,
         );
         LocalFree(sd);
 
         if pipe == INVALID_HANDLE_VALUE {
+            manager.runtime_state = ManagerRuntimeState::Error;
+            let err = std::io::Error::last_os_error();
+            let code = if err.raw_os_error() == Some(5) {
+                ErrorCode::DuplicateServer
+            } else {
+                ErrorCode::IoError
+            };
             return Err(HostError::new(
-                ErrorCode::IoError,
-                format!("CreateNamedPipeW failed: {}", std::io::Error::last_os_error()),
+                code,
+                format!("CreateNamedPipeW failed: {err}"),
             ));
         }
 
-        let connected = ConnectNamedPipe(pipe, std::ptr::null_mut());
-        if connected == 0 {
-            let err = std::io::Error::last_os_error();
-            // ERROR_PIPE_CONNECTED (535) means client connected before ConnectNamedPipe ran.
-            if err.raw_os_error() != Some(535) {
-                CloseHandle(pipe);
-                return Err(HostError::from(err));
+        manager.runtime_state = ManagerRuntimeState::Ready;
+        let mut handled: usize = 0;
+
+        loop {
+            if let Some(limit) = max_requests {
+                if handled >= limit {
+                    break;
+                }
+            }
+
+            let connected = ConnectNamedPipe(pipe, std::ptr::null_mut());
+            if connected == 0 {
+                let err = std::io::Error::last_os_error();
+                let raw = err.raw_os_error();
+                // ERROR_PIPE_CONNECTED (535): client already connected before ConnectNamedPipe.
+                // ERROR_NO_DATA (232): previous client disconnected cleanly/abruptly.
+                if raw == Some(232) {
+                    let _ = DisconnectNamedPipe(pipe);
+                    continue;
+                }
+                if raw != Some(535) {
+                    CloseHandle(pipe);
+                    manager.runtime_state = ManagerRuntimeState::Error;
+                    return Err(HostError::from(err));
+                }
+            }
+
+            let mut peer_pid: u32 = 0;
+            let _ = GetNamedPipeClientProcessId(pipe, &mut peer_pid);
+
+            let mut buf = vec![0u8; MAX_IPC_MESSAGE_BYTES + 1];
+            let mut read_bytes: u32 = 0;
+            let read_ok = ReadFile(
+                pipe,
+                buf.as_mut_ptr(),
+                buf.len() as u32,
+                &mut read_bytes,
+                std::ptr::null_mut(),
+            );
+
+            // Handle client early disconnect (ERROR_BROKEN_PIPE = 109) without crashing server.
+            if read_ok == 0 || read_bytes == 0 {
+                let _ = DisconnectNamedPipe(pipe);
+                continue;
+            }
+
+            let caller = CallerContext {
+                is_local: true,
+                same_user_sid: true,
+                peer_pid: if peer_pid > 0 { Some(peer_pid) } else { None },
+            };
+            let (response, should_shutdown) =
+                handle_ipc_frame_with_control(&buf[..read_bytes as usize], caller, manager);
+
+            let out_bytes = serde_json::to_vec(&response).unwrap_or_default();
+            let mut written: u32 = 0;
+            let _ = WriteFile(
+                pipe,
+                out_bytes.as_ptr(),
+                out_bytes.len() as u32,
+                &mut written,
+                std::ptr::null_mut(),
+            );
+            let _ = FlushFileBuffers(pipe);
+            let _ = DisconnectNamedPipe(pipe);
+
+            handled += 1;
+            if should_shutdown {
+                manager.runtime_state = ManagerRuntimeState::Stopped;
+                break;
             }
         }
 
-        let mut peer_pid: u32 = 0;
-        let _ = GetNamedPipeClientProcessId(pipe, &mut peer_pid);
-
-        let mut buf = vec![0u8; MAX_IPC_MESSAGE_BYTES + 1];
-        let mut read_bytes: u32 = 0;
-        let read_ok = ReadFile(
-            pipe,
-            buf.as_mut_ptr(),
-            buf.len() as u32,
-            &mut read_bytes,
-            std::ptr::null_mut(),
-        );
-
-        let response = if read_ok == 0 {
-            error_response(
-                "",
-                HostError::new(ErrorCode::InvalidIpcRequest, "Failed to read pipe frame"),
-            )
-        } else {
-            let caller = CallerContext {
-                is_local: true,
-                same_user_sid: true, // Kernel DACL already restricts pipe open to current user SID.
-                peer_pid: if peer_pid > 0 { Some(peer_pid) } else { None },
-            };
-            handle_ipc_frame(&buf[..read_bytes as usize], caller, manager)
-        };
-
-        let out_bytes = serde_json::to_vec(&response).unwrap_or_default();
-        let mut written: u32 = 0;
-        let _ = WriteFile(
-            pipe,
-            out_bytes.as_ptr(),
-            out_bytes.len() as u32,
-            &mut written,
-            std::ptr::null_mut(),
-        );
-        let _ = FlushFileBuffers(pipe);
-        DisconnectNamedPipe(pipe);
         CloseHandle(pipe);
     }
 
     Ok(())
 }
 
-/// Sends one message over a Windows Named Pipe (client helper for tests and UI bridge).
+/// Runs a single local Windows Named Pipe request cycle restricted to the current user's SID.
+#[cfg(windows)]
+pub fn serve_single_pipe_request(
+    pipe_name: &str,
+    manager: &mut HostManager,
+) -> Result<(), HostError> {
+    serve_pipe_loop(pipe_name, None, manager, Some(1))
+}
+
+/// Sends a typed `IpcCommand` over the Windows Named Pipe with a generated request ID.
+#[cfg(windows)]
+pub fn send_ipc_command(pipe_name: &str, command: IpcCommand) -> Result<IpcResponse, HostError> {
+    let rid = format!("cli-{}", std::process::id());
+    let req = IpcRequest {
+        protocol_version: PROTOCOL_VERSION.to_string(),
+        request_id: rid,
+        action: command,
+    };
+    let payload = serde_json::to_vec(&req).map_err(ser_err)?;
+    call_windows_pipe(pipe_name, &payload)
+}
+
+/// Sends one message over a Windows Named Pipe (handles busy wait & explicit NOT_RUNNING detection).
 #[cfg(windows)]
 pub fn call_windows_pipe(pipe_name: &str, request_json: &[u8]) -> Result<IpcResponse, HostError> {
     use std::ffi::OsStr;
     use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::Foundation::{CloseHandle, GENERIC_READ, GENERIC_WRITE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::Foundation::{
+        CloseHandle, ERROR_FILE_NOT_FOUND, ERROR_PIPE_BUSY, GENERIC_READ, GENERIC_WRITE,
+        INVALID_HANDLE_VALUE,
+    };
     use windows_sys::Win32::Storage::FileSystem::{
         CreateFileW, ReadFile, WriteFile, FILE_ATTRIBUTE_NORMAL, OPEN_EXISTING,
+    };
+    use windows_sys::Win32::System::Pipes::{
+        SetNamedPipeHandleState, WaitNamedPipeW, PIPE_READMODE_MESSAGE,
     };
 
     let pipe_w: Vec<u16> = OsStr::new(pipe_name).encode_wide().chain(Some(0)).collect();
     unsafe {
-        let handle = CreateFileW(
-            pipe_w.as_ptr(),
-            GENERIC_READ | GENERIC_WRITE,
-            0,
-            std::ptr::null(),
-            OPEN_EXISTING,
-            FILE_ATTRIBUTE_NORMAL,
-            std::ptr::null_mut(),
-        );
-        if handle == INVALID_HANDLE_VALUE {
-            return Err(HostError::from(std::io::Error::last_os_error()));
+        let mut handle = INVALID_HANDLE_VALUE;
+        for _ in 0..4 {
+            handle = CreateFileW(
+                pipe_w.as_ptr(),
+                GENERIC_READ | GENERIC_WRITE,
+                0,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                FILE_ATTRIBUTE_NORMAL,
+                std::ptr::null_mut(),
+            );
+            if handle != INVALID_HANDLE_VALUE {
+                break;
+            }
+            let err = std::io::Error::last_os_error();
+            let raw = err.raw_os_error();
+            if raw == Some(ERROR_PIPE_BUSY as i32) {
+                let _ = WaitNamedPipeW(pipe_w.as_ptr(), 3_000);
+                continue;
+            }
+            if raw == Some(ERROR_FILE_NOT_FOUND as i32) {
+                return Err(HostError::new(
+                    ErrorCode::Timeout,
+                    "NOT_RUNNING: NexaDesk Native Host Manager Named Pipe server is not active",
+                ));
+            }
+            return Err(HostError::from(err));
         }
+
+        if handle == INVALID_HANDLE_VALUE {
+            return Err(HostError::new(
+                ErrorCode::Timeout,
+                "Timed out waiting for busy NexaDesk Named Pipe server",
+            ));
+        }
+
+        let mode = PIPE_READMODE_MESSAGE;
+        let _ = SetNamedPipeHandleState(handle, &mode, std::ptr::null(), std::ptr::null());
 
         let mut written: u32 = 0;
         let w_ok = WriteFile(

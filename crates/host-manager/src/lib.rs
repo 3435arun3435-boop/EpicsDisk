@@ -13,15 +13,17 @@ pub use capabilities::{probe_windows_capabilities, CapabilityProbe, WindowsCapab
 pub use error::{ErrorCode, HostError};
 pub use ipc::{
     handle_ipc_frame, CallerContext, IpcCommand, IpcRequest, IpcResponse, MAX_IPC_MESSAGE_BYTES,
-    PROTOCOL_VERSION, WINDOWS_PIPE_NAME,
+    PROTOCOL_VERSION, WINDOWS_PIPE_NAME, WINDOWS_RUNTIME_MUTEX_NAME,
 };
 pub use manager::HostManager;
 pub use model::{
-    CapabilityStatus, DiagnosticEvent, EngineCapabilitySummary, EngineHealth, EngineId, EngineMode,
-    GamingProfileConfig, HostState, HostStatusSnapshot, PermissionEnforcement, PermissionSupport,
-    RestartPolicy, SessionPermissions, SessionStatus, WindowsCapabilityReport,
+    CapabilityStatus, DesktopStatusSnapshot, DiagnosticEvent, EngineCapabilitySummary,
+    EngineHealth, EngineId, EngineMode, GamingActionOutcome, GamingActionResult,
+    GamingProfileConfig, HostState, HostStatusSnapshot, ManagerRuntimeState, OwnershipKind,
+    PermissionEnforcement, PermissionSupport, RestartPolicy, RuntimeEngineDetails,
+    SessionPermissions, SessionStatus, WindowsCapabilityReport,
 };
 pub use process::{
-    redact_home_path, redact_sensitive_text, ManagedProcessRecord, OsProcessController,
-    OwnershipRegistry, ProcessController,
+    redact_home_path, redact_sensitive_text, AtomicStateStore, ManagedProcessRecord,
+    OsProcessController, OwnershipRegistry, PersistedHostState, ProcessController, ProcessIdentity,
 };

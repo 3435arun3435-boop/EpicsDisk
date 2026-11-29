@@ -2,20 +2,27 @@
 
 use crate::error::{ErrorCode, HostError};
 use crate::model::{
-    EngineHealth, EngineId, EngineMode, GamingProfileConfig, PermissionEnforcement,
-    PermissionSupport,
+    DesktopStatusSnapshot, EngineHealth, EngineId, EngineMode, GamingProfileConfig, OwnershipKind,
+    PermissionEnforcement, PermissionSupport, RuntimeEngineDetails,
 };
-use crate::process::{ManagedProcessRecord, OwnershipRegistry, ProcessController};
+use crate::process::{
+    redact_home_path, ManagedProcessRecord, OwnershipRegistry, PowershellLauncherState,
+    ProcessController,
+};
 use std::fs;
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::Duration;
+
+const SUNSHINE_TCP_PORTS: &[u16] = &[47984, 47989, 47990, 48010];
+const SUNSHINE_UDP_PORTS: &[u16] = &[47998, 47999, 48000];
 
 /// Outcome of starting an engine via an adapter.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StartOutcome {
     StartedManaged(ManagedProcessRecord),
-    ReusedExisting { pid: u32 },
+    ReusedExisting { pid: u32, ownership: OwnershipKind },
 }
 
 /// Typed engine boundary separating NexaDesk Host Manager from streaming protocols.
@@ -48,6 +55,7 @@ pub trait EngineAdapter: Send + Sync {
 pub struct GamingSunshineAdapter {
     pub baseline: GamingProfileConfig,
     override_exe: Option<PathBuf>,
+    probe_live_ports: bool,
 }
 
 impl Default for GamingSunshineAdapter {
@@ -55,21 +63,87 @@ impl Default for GamingSunshineAdapter {
         Self {
             baseline: GamingProfileConfig::default(),
             override_exe: None,
+            probe_live_ports: true,
         }
     }
 }
 
 impl GamingSunshineAdapter {
-    /// Creates a Gaming adapter with an optional explicit Sunshine path for testing.
+    /// Creates a Gaming adapter with an optional explicit Sunshine path for unit tests.
     pub fn with_executable(exe: Option<PathBuf>) -> Self {
         Self {
             baseline: GamingProfileConfig::default(),
             override_exe: exe,
+            probe_live_ports: false,
         }
     }
 
     /// Registry key used to isolate managed Sunshine ownership.
     pub const OWNERSHIP_KEY: &'static str = "gaming.sunshine";
+
+    /// Classifies how a live Sunshine PID is owned without touching external launchers.
+    pub fn classify_ownership(
+        &self,
+        pid: u32,
+        registry: &OwnershipRegistry,
+        ps_state: Option<&PowershellLauncherState>,
+    ) -> OwnershipKind {
+        if registry.is_managed_pid(Self::OWNERSHIP_KEY, pid) {
+            return OwnershipKind::ManagedByNative;
+        }
+        if let Some(ps) = ps_state {
+            if ps.managed_pid == Some(pid) {
+                return OwnershipKind::PowershellLauncher;
+            }
+        }
+        OwnershipKind::ExternalUnmanaged
+    }
+
+    /// Collects sanitized Sunshine paths, ports, and ownership telemetry.
+    pub fn collect_details(
+        &self,
+        pid: Option<u32>,
+        ownership: Option<OwnershipKind>,
+        process_ctrl: &dyn ProcessController,
+        lan_ip: Option<&str>,
+    ) -> RuntimeEngineDetails {
+        let detected_exe = self.detect_executable();
+        let live_exe = pid
+            .and_then(|p| process_ctrl.query_process_identity(p))
+            .and_then(|id| id.executable_path)
+            .map(PathBuf::from);
+        let exe_for_info = live_exe.as_ref().or(detected_exe.as_ref());
+
+        let config_path = exe_for_info
+            .and_then(|p| find_sunshine_conf(p))
+            .map(|c| redact_home_path(&c));
+        let binding_mode = exe_for_info
+            .and_then(|p| find_sunshine_conf(p))
+            .and_then(|c| read_sunshine_binding_mode(&c));
+        let version = exe_for_info.and_then(|p| extract_sunshine_version(p));
+
+        let (tcp_ports, udp_ports) = if self.probe_live_ports {
+            if let Some(running_pid) = pid {
+                let tcp = probe_active_tcp_ports(lan_ip);
+                let udp = detect_udp_ports_for_pid(running_pid);
+                (tcp, udp)
+            } else {
+                (Vec::new(), Vec::new())
+            }
+        } else {
+            (Vec::new(), Vec::new())
+        };
+
+        RuntimeEngineDetails {
+            executable_path: exe_for_info.map(|p| redact_home_path(p)),
+            config_path,
+            version,
+            binding_mode,
+            tcp_ports,
+            udp_ports,
+            ownership,
+        }
+    }
 }
 
 impl EngineAdapter for GamingSunshineAdapter {
@@ -96,9 +170,16 @@ impl EngineAdapter for GamingSunshineAdapter {
             return (EngineHealth::NotRunning, None, false);
         };
         let is_managed = registry.is_managed_pid(Self::OWNERSHIP_KEY, pid);
-        let port_ok = lan_ip
-            .map(|ip| probe_tcp_port(ip, 47989))
-            .unwrap_or_else(|| probe_tcp_port("127.0.0.1", 47989));
+        let port_ok = if self.probe_live_ports {
+            let ip = lan_ip.unwrap_or("127.0.0.1");
+            probe_tcp_port(ip, 47989)
+                || probe_tcp_port("127.0.0.1", 47989)
+                || probe_tcp_port(ip, 47984)
+        } else {
+            lan_ip
+                .map(|ip| probe_tcp_port(ip, 47989))
+                .unwrap_or_else(|| probe_tcp_port("127.0.0.1", 47989))
+        };
         let health = if port_ok {
             EngineHealth::Healthy
         } else {
@@ -116,7 +197,12 @@ impl EngineAdapter for GamingSunshineAdapter {
         // Never spawn duplicate Sunshine instances if one already runs.
         let running = process_ctrl.find_running_by_name("sunshine");
         if let Some(&pid) = running.first() {
-            return Ok(StartOutcome::ReusedExisting { pid });
+            let ownership = if registry.is_managed_pid(Self::OWNERSHIP_KEY, pid) {
+                OwnershipKind::ManagedByNative
+            } else {
+                OwnershipKind::ExternalUnmanaged
+            };
+            return Ok(StartOutcome::ReusedExisting { pid, ownership });
         }
 
         let exe = self.detect_executable().ok_or_else(|| {
@@ -136,6 +222,7 @@ impl EngineAdapter for GamingSunshineAdapter {
         let mut rec = process_ctrl.spawn_detached(&exe, work_dir, &[])?;
         rec.engine_id = EngineId::Sunshine;
         rec.mode = EngineMode::Gaming;
+        rec.ownership = OwnershipKind::ManagedByNative;
         registry.register(Self::OWNERSHIP_KEY, rec.clone());
         Ok(StartOutcome::StartedManaged(rec))
     }
@@ -154,14 +241,21 @@ impl EngineAdapter for GamingSunshineAdapter {
         let Some(rec) = registry.get(Self::OWNERSHIP_KEY).cloned() else {
             return Err(HostError::new(
                 ErrorCode::UnmanagedProcessProtected,
-                "Sunshine is running externally without NexaDesk ownership; refusing to terminate",
+                "UNMANAGED_PROCESS_REFUSED: Sunshine is running outside Native Host Manager ownership; refusing to terminate",
             ));
         };
+
+        if rec.ownership != OwnershipKind::ManagedByNative {
+            return Err(HostError::new(
+                ErrorCode::UnmanagedProcessProtected,
+                "UNMANAGED_PROCESS_REFUSED: Sunshine process is not owned by Native Host Manager",
+            ));
+        }
 
         if !running.contains(&rec.pid) {
             return Err(HostError::new(
                 ErrorCode::UnmanagedProcessProtected,
-                "Running Sunshine PID does not match NexaDesk managed record; refusing to terminate",
+                "UNMANAGED_PROCESS_REFUSED: Running Sunshine PID does not match Native Host Manager managed record",
             ));
         }
 
@@ -188,15 +282,65 @@ impl EngineAdapter for GamingSunshineAdapter {
 #[derive(Debug, Clone, Default)]
 pub struct DesktopNexaAdapter {
     override_exe: Option<PathBuf>,
+    live_launch_enabled: bool,
 }
 
 impl DesktopNexaAdapter {
-    /// Creates a Desktop adapter with an optional executable path for unit tests.
+    /// Creates a Desktop adapter with live launch explicitly disabled (Milestone 2 safe default).
     pub fn with_executable(exe: Option<PathBuf>) -> Self {
-        Self { override_exe: exe }
+        Self {
+            override_exe: exe,
+            live_launch_enabled: false,
+        }
+    }
+
+    /// Creates a Desktop adapter allowing isolated IP-binding unit tests without live execution.
+    pub fn with_experimental_launch(exe: Option<PathBuf>) -> Self {
+        Self {
+            override_exe: exe,
+            live_launch_enabled: true,
+        }
     }
 
     pub const OWNERSHIP_KEY: &'static str = "desktop.nexadesk";
+
+    /// Returns honest conditional availability and known limitations for `GetDesktopStatus`.
+    pub fn desktop_status(
+        &self,
+        process_ctrl: &dyn ProcessController,
+        registry: &OwnershipRegistry,
+        lan_ip: Option<&str>,
+    ) -> DesktopStatusSnapshot {
+        let (health, pid, _managed) = self.check_health(process_ctrl, registry, lan_ip);
+        let available = self.detect_executable().is_some();
+        let status_code = if pid.is_some() {
+            "ACTIVE_EXTERNAL"
+        } else if available {
+            "CONDITIONAL_NOT_IMPLEMENTED"
+        } else {
+            "UNAVAILABLE"
+        };
+
+        DesktopStatusSnapshot {
+            engine_id: EngineId::NexadeskDesktop,
+            health,
+            available,
+            live_launch_supported: self.live_launch_enabled,
+            pid,
+            status_code: status_code.to_string(),
+            message: if self.live_launch_enabled {
+                "Experimental Desktop agent launch enabled.".to_string()
+            } else {
+                "NOT_IMPLEMENTED: Desktop Mode live launch is disabled in Host Manager while HDR R16G16B16A16_FLOAT tone-mapping and browser desktop audio remain unresolved.".to_string()
+            },
+            limits: vec![
+                "Browser viewer lacks HDR R16G16B16A16_FLOAT tone-mapping.".to_string(),
+                "Browser viewer renders <video muted> without desktop audio stream.".to_string(),
+                "Pointer/mouse ergonomics over browser viewer remain limited on Android."
+                    .to_string(),
+            ],
+        }
+    }
 }
 
 impl EngineAdapter for DesktopNexaAdapter {
@@ -209,9 +353,7 @@ impl EngineAdapter for DesktopNexaAdapter {
     }
 
     fn detect_executable(&self) -> Option<PathBuf> {
-        self.override_exe
-            .clone()
-            .or_else(detect_desktop_agent_path)
+        self.override_exe.clone().or_else(detect_desktop_agent_path)
     }
 
     fn check_health(
@@ -243,9 +385,19 @@ impl EngineAdapter for DesktopNexaAdapter {
         registry: &mut OwnershipRegistry,
         lan_ip: Option<&str>,
     ) -> Result<StartOutcome, HostError> {
+        if !self.live_launch_enabled {
+            return Err(HostError::new(
+                ErrorCode::NotImplemented,
+                "NOT_IMPLEMENTED: StartDesktop is disabled until Desktop Mode HDR tone-mapping and audio fixes are verified",
+            ));
+        }
+
         let running = process_ctrl.find_running_by_name("nexa-agent");
         if let Some(&pid) = running.first() {
-            return Ok(StartOutcome::ReusedExisting { pid });
+            return Ok(StartOutcome::ReusedExisting {
+                pid,
+                ownership: OwnershipKind::ExternalUnmanaged,
+            });
         }
 
         let ip = lan_ip.ok_or_else(|| {
@@ -280,6 +432,7 @@ impl EngineAdapter for DesktopNexaAdapter {
         let mut rec = process_ctrl.spawn_detached(&exe, work_dir, &args)?;
         rec.engine_id = EngineId::NexadeskDesktop;
         rec.mode = EngineMode::Desktop;
+        rec.ownership = OwnershipKind::ManagedByNative;
         registry.register(Self::OWNERSHIP_KEY, rec.clone());
         Ok(StartOutcome::StartedManaged(rec))
     }
@@ -289,6 +442,13 @@ impl EngineAdapter for DesktopNexaAdapter {
         process_ctrl: &dyn ProcessController,
         registry: &mut OwnershipRegistry,
     ) -> Result<(), HostError> {
+        if !self.live_launch_enabled {
+            return Err(HostError::new(
+                ErrorCode::NotImplemented,
+                "NOT_IMPLEMENTED: StopDesktop is disabled while Desktop Mode live control is unimplemented",
+            ));
+        }
+
         let running = process_ctrl.find_running_by_name("nexa-agent");
         if running.is_empty() {
             registry.remove(Self::OWNERSHIP_KEY);
@@ -386,6 +546,21 @@ pub fn find_sunshine_conf(sunshine_exe: &Path) -> Option<PathBuf> {
 
 /// Reads `virtual_sink` from `sunshine.conf` without logging credentials or mutating config.
 pub fn read_sunshine_virtual_sink(conf_path: &Path) -> Option<String> {
+    read_conf_key(conf_path, "virtual_sink")
+}
+
+fn read_sunshine_binding_mode(conf_path: &Path) -> Option<String> {
+    let fam = read_conf_key(conf_path, "address_family");
+    let upnp = read_conf_key(conf_path, "upnp");
+    match (fam, upnp) {
+        (Some(f), Some(u)) => Some(format!("address_family={f}, upnp={u} (read-only)")),
+        (Some(f), None) => Some(format!("address_family={f} (read-only)")),
+        (None, Some(u)) => Some(format!("upnp={u} (read-only)")),
+        (None, None) => Some("sunshine.conf defaults (read-only)".to_string()),
+    }
+}
+
+fn read_conf_key(conf_path: &Path, key: &str) -> Option<String> {
     let text = fs::read_to_string(conf_path).ok()?;
     for line in text.lines() {
         let trimmed = line.trim();
@@ -393,7 +568,7 @@ pub fn read_sunshine_virtual_sink(conf_path: &Path) -> Option<String> {
             continue;
         }
         if let Some((k, v)) = trimmed.split_once('=') {
-            if k.trim() == "virtual_sink" {
+            if k.trim() == key {
                 let val = v.trim();
                 if !val.is_empty() {
                     return Some(val.to_string());
@@ -404,9 +579,63 @@ pub fn read_sunshine_virtual_sink(conf_path: &Path) -> Option<String> {
     None
 }
 
+fn extract_sunshine_version(sunshine_exe: &Path) -> Option<String> {
+    let parent = sunshine_exe.parent()?;
+    let ver_dir = parent.parent()?.file_name()?.to_str()?;
+    if ver_dir.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+        Some(ver_dir.to_string())
+    } else {
+        None
+    }
+}
+
+fn probe_active_tcp_ports(lan_ip: Option<&str>) -> Vec<u16> {
+    let mut active = Vec::new();
+    for &port in SUNSHINE_TCP_PORTS {
+        let open_on_lan = lan_ip.is_some_and(|ip| probe_tcp_port(ip, port));
+        let open_on_loopback = probe_tcp_port("127.0.0.1", port);
+        if open_on_lan || open_on_loopback {
+            active.push(port);
+        }
+    }
+    active
+}
+
+fn detect_udp_ports_for_pid(pid: u32) -> Vec<u16> {
+    #[cfg(windows)]
+    {
+        let out = Command::new("netstat").args(["-ano", "-p", "UDP"]).output();
+        let Ok(output) = out else {
+            return Vec::new();
+        };
+        let pid_str = pid.to_string();
+        let text = String::from_utf8_lossy(&output.stdout);
+        let mut ports = Vec::new();
+        for line in text.lines() {
+            let cols: Vec<&str> = line.split_whitespace().collect();
+            if cols.len() >= 4 && cols.last() == Some(&pid_str.as_str()) {
+                if let Some((_, port_str)) = cols[1].rsplit_once(':') {
+                    if let Ok(port) = port_str.parse::<u16>() {
+                        if SUNSHINE_UDP_PORTS.contains(&port) && !ports.contains(&port) {
+                            ports.push(port);
+                        }
+                    }
+                }
+            }
+        }
+        ports.sort_unstable();
+        ports
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = pid;
+        Vec::new()
+    }
+}
+
 fn probe_tcp_port(ip: &str, port: u16) -> bool {
     let Ok(addr) = format!("{ip}:{port}").parse::<SocketAddr>() else {
         return false;
     };
-    TcpStream::connect_timeout(&addr, Duration::from_millis(400)).is_ok()
+    TcpStream::connect_timeout(&addr, Duration::from_millis(150)).is_ok()
 }

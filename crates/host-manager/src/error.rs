@@ -13,6 +13,8 @@ pub enum ErrorCode {
     NetworkUnavailable,
     PermissionDenied,
     UnsupportedEngineCapability,
+    NotImplemented,
+    DuplicateServer,
     InvalidIpcRequest,
     UnauthorizedCaller,
     ProcessStartFailed,

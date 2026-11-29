@@ -53,13 +53,30 @@ pub fn probe_windows_capabilities(host_state: HostState) -> WindowsCapabilityRep
     let desktop_path = detect_desktop_agent_path();
     let desktop_running = !find_running_image_pids("nexa-agent.exe").is_empty();
 
-    let (vb_cable_status, audio_capture_endpoints) = detect_audio_endpoints(sunshine_path.as_deref());
+    let (vb_cable_status, audio_capture_endpoints) =
+        detect_audio_endpoints(sunshine_path.as_deref());
     let (controller_backend_name, controller_backend_status) = detect_controller_backend();
 
     let mut permissions = BTreeMap::new();
     permissions.insert("screen_capture".to_string(), "granted".to_string());
-    permissions.insert("audio_loopback".to_string(), if vb_cable_status == CapabilityStatus::Available { "granted" } else { "not_determined" }.to_string());
-    permissions.insert("virtual_gamepad".to_string(), if controller_backend_status == CapabilityStatus::Detected { "granted" } else { "not_determined" }.to_string());
+    permissions.insert(
+        "audio_loopback".to_string(),
+        if vb_cable_status == CapabilityStatus::Available {
+            "granted"
+        } else {
+            "not_determined"
+        }
+        .to_string(),
+    );
+    permissions.insert(
+        "virtual_gamepad".to_string(),
+        if controller_backend_status == CapabilityStatus::Detected {
+            "granted"
+        } else {
+            "not_determined"
+        }
+        .to_string(),
+    );
 
     let mut limitations = vec![
         "ViGEmBus v1.22.0 is EOL and retained for Phase 2/3 test reference only; production target is Alia5/VIIPER.".to_string(),
@@ -69,7 +86,8 @@ pub fn probe_windows_capabilities(host_state: HostState) -> WindowsCapabilityRep
         limitations.push("Active LAN network profile is currently Public; switch to Private for Sunshine Private/LocalSubnet rules.".to_string());
     }
     if firewall_public_exposure_warning {
-        limitations.push("Unrestricted Public Sunshine Windows Firewall rules detected.".to_string());
+        limitations
+            .push("Unrestricted Public Sunshine Windows Firewall rules detected.".to_string());
     }
     if wifi_band.as_deref() == Some("2.4 GHz") {
         limitations.push("Wi-Fi adapter is on 2.4 GHz (keep Moonlight Wi-Fi bitrate <= 10 Mbps with Audio FX ON).".to_string());
@@ -92,7 +110,11 @@ pub fn probe_windows_capabilities(host_state: HostState) -> WindowsCapabilityRep
             upstream_commit: "738edb646494753fed1a4e4155389ae8e6e11fba".to_string(),
             mode: EngineMode::Gaming,
             available: sunshine_path.is_some(),
-            health: if sunshine_running { EngineHealth::Healthy } else { EngineHealth::NotRunning },
+            health: if sunshine_running {
+                EngineHealth::Healthy
+            } else {
+                EngineHealth::NotRunning
+            },
             capture: vec!["display".to_string()],
             audio: audio_caps,
             encoder_backends: if nvenc_status == CapabilityStatus::Supported {
@@ -100,9 +122,15 @@ pub fn probe_windows_capabilities(host_state: HostState) -> WindowsCapabilityRep
             } else {
                 Vec::new()
             },
-            input: vec!["keyboard".to_string(), "mouse".to_string(), "virtual_gamepad".to_string()],
+            input: vec![
+                "keyboard".to_string(),
+                "mouse".to_string(),
+                "virtual_gamepad".to_string(),
+            ],
             virtual_gamepad_backend: controller_backend_name.clone(),
-            virtual_gamepad_license_status: Some("EOL BSD-3-Clause (Phase 2/3 test only; Alia5/VIIPER target)".to_string()),
+            virtual_gamepad_license_status: Some(
+                "EOL BSD-3-Clause (Phase 2/3 test only; Alia5/VIIPER target)".to_string(),
+            ),
         },
         EngineCapabilitySummary {
             engine_id: "other".to_string(),
@@ -110,19 +138,30 @@ pub fn probe_windows_capabilities(host_state: HostState) -> WindowsCapabilityRep
             upstream_commit: "1aec0cbb244bdfe7c84bae6a32bf17a304156327".to_string(),
             mode: EngineMode::Desktop,
             available: desktop_path.is_some(),
-            health: if desktop_running { EngineHealth::Healthy } else { EngineHealth::NotRunning },
+            health: if desktop_running {
+                EngineHealth::Healthy
+            } else {
+                EngineHealth::NotRunning
+            },
             capture: vec!["display".to_string()],
             audio: Vec::new(), // Browser viewer <video muted> lacks desktop audio upstream
             encoder_backends: vec!["h264_mf_or_nvenc".to_string()],
             input: vec!["keyboard".to_string(), "mouse".to_string()],
             virtual_gamepad_backend: None,
-            virtual_gamepad_license_status: Some("AGPL-3.0-or-later (Conditional: lacks HDR tone-map & browser audio)".to_string()),
+            virtual_gamepad_license_status: Some(
+                "AGPL-3.0-or-later (Conditional: lacks HDR tone-map & browser audio)".to_string(),
+            ),
         },
     ];
 
     WindowsCapabilityReport {
         schema_version: "1.0.0".to_string(),
-        platform: if cfg!(windows) { "windows" } else { std::env::consts::OS }.to_string(),
+        platform: if cfg!(windows) {
+            "windows"
+        } else {
+            std::env::consts::OS
+        }
+        .to_string(),
         os_version,
         architecture,
         host_state,
@@ -202,7 +241,12 @@ fn detect_cpu_and_memory() -> (u32, u64, u64) {
     }
 }
 
-fn detect_gpu_and_nvenc() -> (Option<String>, Option<String>, Option<u64>, CapabilityStatus) {
+fn detect_gpu_and_nvenc() -> (
+    Option<String>,
+    Option<String>,
+    Option<u64>,
+    CapabilityStatus,
+) {
     #[cfg(windows)]
     {
         let out = Command::new("nvidia-smi")
@@ -242,7 +286,9 @@ fn detect_gpu_and_nvenc() -> (Option<String>, Option<String>, Option<u64>, Capab
     }
 }
 
-fn detect_dxgi_hdr_state(sunshine_exe: Option<&Path>) -> (CapabilityStatus, CapabilityStatus, Option<u32>) {
+fn detect_dxgi_hdr_state(
+    sunshine_exe: Option<&Path>,
+) -> (CapabilityStatus, CapabilityStatus, Option<u32>) {
     #[cfg(windows)]
     {
         let mut active_outputs = 0u32;
@@ -253,7 +299,9 @@ fn detect_dxgi_hdr_state(sunshine_exe: Option<&Path>) -> (CapabilityStatus, Capa
                     if let Ok(o) = Command::new(&dxgi_info).output() {
                         let text = String::from_utf8_lossy(&o.stdout);
                         for line in text.lines() {
-                            if line.contains("AttachedToDesktop") && line.to_ascii_lowercase().contains("yes") {
+                            if line.contains("AttachedToDesktop")
+                                && line.to_ascii_lowercase().contains("yes")
+                            {
                                 active_outputs += 1;
                             }
                         }
@@ -272,7 +320,11 @@ fn detect_dxgi_hdr_state(sunshine_exe: Option<&Path>) -> (CapabilityStatus, Capa
             ])
             .output();
         let Ok(o) = out else {
-            return (CapabilityStatus::NotTested, CapabilityStatus::NotTested, None);
+            return (
+                CapabilityStatus::NotTested,
+                CapabilityStatus::NotTested,
+                None,
+            );
         };
         let text = String::from_utf8_lossy(&o.stdout);
         let mut reg_count = 0u32;
@@ -285,7 +337,11 @@ fn detect_dxgi_hdr_state(sunshine_exe: Option<&Path>) -> (CapabilityStatus, Capa
                 }
             }
         }
-        let display_count = if active_outputs > 0 { active_outputs } else { reg_count };
+        let display_count = if active_outputs > 0 {
+            active_outputs
+        } else {
+            reg_count
+        };
         let active = if hdr_on {
             CapabilityStatus::Detected
         } else if display_count > 0 {
@@ -294,15 +350,27 @@ fn detect_dxgi_hdr_state(sunshine_exe: Option<&Path>) -> (CapabilityStatus, Capa
             CapabilityStatus::NotTested
         };
         (
-            if display_count > 0 { CapabilityStatus::Available } else { CapabilityStatus::NotTested },
+            if display_count > 0 {
+                CapabilityStatus::Available
+            } else {
+                CapabilityStatus::NotTested
+            },
             active,
-            if display_count > 0 { Some(display_count) } else { None },
+            if display_count > 0 {
+                Some(display_count)
+            } else {
+                None
+            },
         )
     }
     #[cfg(not(windows))]
     {
         let _ = sunshine_exe;
-        (CapabilityStatus::NotTested, CapabilityStatus::NotTested, None)
+        (
+            CapabilityStatus::NotTested,
+            CapabilityStatus::NotTested,
+            None,
+        )
     }
 }
 
@@ -381,10 +449,16 @@ fn detect_firewall_rules() -> (CapabilityStatus, bool) {
         if let Ok(o) = out {
             let line = String::from_utf8_lossy(&o.stdout).trim().to_string();
             let parts: Vec<&str> = line.split('|').collect();
-            let priv_ok = parts.first().is_some_and(|v| v.eq_ignore_ascii_case("True"));
+            let priv_ok = parts
+                .first()
+                .is_some_and(|v| v.eq_ignore_ascii_case("True"));
             let pub_warn = parts.get(1).is_some_and(|v| v.eq_ignore_ascii_case("True"));
             return (
-                if priv_ok { CapabilityStatus::Available } else { CapabilityStatus::Unavailable },
+                if priv_ok {
+                    CapabilityStatus::Available
+                } else {
+                    CapabilityStatus::Unavailable
+                },
                 pub_warn,
             );
         }
@@ -421,7 +495,11 @@ fn detect_audio_endpoints(sunshine_exe: Option<&Path>) -> (CapabilityStatus, Vec
                             }
                         }
                         return (
-                            if has_vb { CapabilityStatus::Available } else { CapabilityStatus::Unavailable },
+                            if has_vb {
+                                CapabilityStatus::Available
+                            } else {
+                                CapabilityStatus::Unavailable
+                            },
                             names,
                         );
                     }
@@ -462,7 +540,13 @@ fn find_running_image_pids(image_name: &str) -> Vec<u32> {
     #[cfg(windows)]
     {
         let out = Command::new("tasklist")
-            .args(["/FI", &format!("IMAGENAME eq {image_name}"), "/FO", "CSV", "/NH"])
+            .args([
+                "/FI",
+                &format!("IMAGENAME eq {image_name}"),
+                "/FO",
+                "CSV",
+                "/NH",
+            ])
             .output();
         let Ok(output) = out else {
             return Vec::new();

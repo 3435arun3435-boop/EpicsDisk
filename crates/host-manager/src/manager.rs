@@ -1,16 +1,18 @@
 //! Common Rust Host Manager supervising Gaming and Desktop engine adapters.
 
-use crate::adapters::{
-    DesktopNexaAdapter, EngineAdapter, GamingSunshineAdapter, StartOutcome,
-};
+use crate::adapters::{DesktopNexaAdapter, EngineAdapter, GamingSunshineAdapter, StartOutcome};
 use crate::capabilities::CapabilityProbe;
 use crate::error::{ErrorCode, HostError};
 use crate::model::{
-    DiagnosticEvent, EngineHealth, EngineId, EngineMode, HostState, HostStatusSnapshot,
-    PermissionSupport, RestartPolicy, SessionPermissions, SessionStatus,
-    WindowsCapabilityReport,
+    DesktopStatusSnapshot, DiagnosticEvent, EngineHealth, EngineId, EngineMode,
+    GamingActionOutcome, GamingActionResult, HostState, HostStatusSnapshot, ManagerRuntimeState,
+    OwnershipKind, PermissionSupport, RestartPolicy, RuntimeEngineDetails, SessionPermissions,
+    SessionStatus, WindowsCapabilityReport,
 };
-use crate::process::{redact_sensitive_text, OwnershipRegistry, ProcessController};
+use crate::process::{
+    read_powershell_launcher_state, redact_sensitive_text, AtomicStateStore, OwnershipRegistry,
+    ProcessController,
+};
 use std::collections::VecDeque;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -18,6 +20,7 @@ const MAX_DIAGNOSTIC_EVENTS: usize = 128;
 
 /// Coordinates engine lifecycle, session visibility, permissions, diagnostics, and emergency stop.
 pub struct HostManager {
+    pub runtime_state: ManagerRuntimeState,
     pub state: HostState,
     pub active_mode: Option<EngineMode>,
     pub active_engine: Option<EngineId>,
@@ -25,6 +28,7 @@ pub struct HostManager {
     pub permissions: SessionPermissions,
     pub restart_policy: RestartPolicy,
     consecutive_failures: u32,
+    is_production_runtime: bool,
     registry: OwnershipRegistry,
     diagnostics: VecDeque<DiagnosticEvent>,
     process_ctrl: Box<dyn ProcessController>,
@@ -34,7 +38,7 @@ pub struct HostManager {
 }
 
 impl HostManager {
-    /// Initializes a new Host Manager with injected process controller and capability probe.
+    /// Initializes an in-memory Host Manager (used primarily in deterministic unit tests).
     pub fn new(
         process_ctrl: Box<dyn ProcessController>,
         capability_probe: Box<dyn CapabilityProbe>,
@@ -42,6 +46,7 @@ impl HostManager {
         desktop: DesktopNexaAdapter,
     ) -> Self {
         let mut mgr = Self {
+            runtime_state: ManagerRuntimeState::Ready,
             state: HostState::Stopped,
             active_mode: None,
             active_engine: None,
@@ -49,7 +54,8 @@ impl HostManager {
             permissions: SessionPermissions::default(),
             restart_policy: RestartPolicy::default(),
             consecutive_failures: 0,
-            registry: OwnershipRegistry::default(),
+            is_production_runtime: false,
+            registry: OwnershipRegistry::in_memory(),
             diagnostics: VecDeque::with_capacity(MAX_DIAGNOSTIC_EVENTS),
             process_ctrl,
             capability_probe,
@@ -60,12 +66,61 @@ impl HostManager {
         mgr
     }
 
+    /// Initializes a persistent Host Manager backed by `%LOCALAPPDATA%\NexaDesk\native-host-state.json`.
+    pub fn new_with_store(
+        process_ctrl: Box<dyn ProcessController>,
+        capability_probe: Box<dyn CapabilityProbe>,
+        gaming: GamingSunshineAdapter,
+        desktop: DesktopNexaAdapter,
+        store: AtomicStateStore,
+        is_production_runtime: bool,
+    ) -> Self {
+        let mut registry = OwnershipRegistry::load_with_store(store, process_ctrl.as_ref());
+        let load_warnings = registry.take_load_warnings();
+        let mut mgr = Self {
+            runtime_state: ManagerRuntimeState::Ready,
+            state: HostState::Stopped,
+            active_mode: None,
+            active_engine: None,
+            awaiting_host_consent: false,
+            permissions: SessionPermissions::default(),
+            restart_policy: RestartPolicy::default(),
+            consecutive_failures: 0,
+            is_production_runtime,
+            registry,
+            diagnostics: VecDeque::with_capacity(MAX_DIAGNOSTIC_EVENTS),
+            process_ctrl,
+            capability_probe,
+            gaming,
+            desktop,
+        };
+        for warn in load_warnings {
+            mgr.record_event("WARN", "state_store", &warn);
+        }
+        mgr.record_event(
+            "INFO",
+            "host_manager",
+            "NexaDesk Native Host Manager runtime initialized with atomic state store",
+        );
+        mgr
+    }
+
     /// Runs the read-only capability probe without modifying host firewall, drivers, or HDR.
     pub fn get_capabilities(&self) -> WindowsCapabilityReport {
         self.capability_probe.probe(self.state)
     }
 
-    /// Returns a live status snapshot combining runtime engine health and network warnings.
+    /// Returns honest conditional Desktop availability and limitations without spawning Desktop agent.
+    pub fn get_desktop_status(&self) -> DesktopStatusSnapshot {
+        let caps = self.capability_probe.probe(self.state);
+        self.desktop.desktop_status(
+            self.process_ctrl.as_ref(),
+            &self.registry,
+            caps.active_lan_ip.as_deref(),
+        )
+    }
+
+    /// Returns a live status snapshot combining runtime engine health, ownership, ports, and network warnings.
     pub fn get_host_status(&mut self) -> HostStatusSnapshot {
         let caps = self.capability_probe.probe(self.state);
         let lan_ip = caps.active_lan_ip.as_deref();
@@ -76,32 +131,84 @@ impl HostManager {
             self.desktop
                 .check_health(self.process_ctrl.as_ref(), &self.registry, lan_ip);
 
-        if self.state == HostState::Stopped && gaming_pid.is_some() {
+        let ps_state = if self.is_production_runtime {
+            read_powershell_launcher_state()
+        } else {
+            None
+        };
+        let gaming_ownership = gaming_pid.map(|pid| {
+            self.gaming
+                .classify_ownership(pid, &self.registry, ps_state.as_ref())
+        });
+        let gaming_details: RuntimeEngineDetails = self.gaming.collect_details(
+            gaming_pid,
+            gaming_ownership,
+            self.process_ctrl.as_ref(),
+            lan_ip,
+        );
+
+        if gaming_pid.is_some() && matches!(self.state, HostState::Stopped | HostState::Failed) {
             self.state = HostState::Ready;
             self.active_mode = Some(EngineMode::Gaming);
             self.active_engine = Some(EngineId::Sunshine);
+        } else if gaming_pid.is_none()
+            && self.active_mode == Some(EngineMode::Gaming)
+            && self.state == HostState::Ready
+        {
+            self.state = HostState::Stopped;
+            self.active_mode = None;
+            self.active_engine = None;
         }
 
+        let connection_status = if caps.active_lan_ip.is_none() {
+            "NETWORK_UNAVAILABLE".to_string()
+        } else if caps.firewall_public_exposure_warning {
+            "CONNECTION_NEEDS_ATTENTION".to_string()
+        } else {
+            "CONNECTION_READY".to_string()
+        };
+
         let mut warnings = caps.limitations.clone();
-        if gaming_pid.is_some() && !gaming_managed {
+        if caps.firewall_public_exposure_warning {
             warnings.push(
-                "Sunshine is running outside NexaDesk ownership; StopGaming will not terminate unmanaged processes."
+                "CONNECTION_NEEDS_ATTENTION: Active LAN network profile is Public; switch Windows network profile to Private manually when ready for LAN Moonlight streaming."
                     .to_string(),
             );
+        }
+        if let Some(pid) = gaming_pid {
+            match gaming_ownership {
+                Some(OwnershipKind::PowershellLauncher) => warnings.push(format!(
+                    "Sunshine PID {} is active under PowerShell One-Click ownership; Native StopGaming will refuse termination to protect active session.",
+                    pid
+                )),
+                Some(OwnershipKind::ExternalUnmanaged) => warnings.push(format!(
+                    "Sunshine PID {} is running outside NexaDesk Native ownership; StopGaming will not terminate unmanaged processes.",
+                    pid
+                )),
+                _ => {}
+            }
         }
 
         HostStatusSnapshot {
             protocol_version: "1.0".to_string(),
+            runtime_state: self.runtime_state,
             host_state: self.state,
             active_mode: self.active_mode,
             gaming_health,
             gaming_pid,
             gaming_managed_by_nexadesk: gaming_managed,
+            gaming_ownership,
+            gaming_details,
             desktop_health,
             desktop_pid,
             desktop_managed_by_nexadesk: desktop_managed,
+            desktop_live_launch_supported: self
+                .desktop
+                .desktop_status(self.process_ctrl.as_ref(), &self.registry, lan_ip)
+                .live_launch_supported,
             local_lan_ip: caps.active_lan_ip,
             network_profile: caps.firewall_profile,
+            connection_status,
             visible_session_indicator: matches!(
                 self.state,
                 HostState::Ready | HostState::SessionActive | HostState::AwaitingPermission
@@ -141,7 +248,7 @@ impl HostManager {
                 );
                 Ok(self.get_host_status())
             }
-            Ok(StartOutcome::ReusedExisting { pid }) => {
+            Ok(StartOutcome::ReusedExisting { pid, .. }) => {
                 self.consecutive_failures = 0;
                 self.active_mode = Some(EngineMode::Gaming);
                 self.active_engine = Some(EngineId::Sunshine);
@@ -149,7 +256,10 @@ impl HostManager {
                 self.record_event(
                     "INFO",
                     "gaming_adapter",
-                    &format!("Reused existing Sunshine PID={} without duplication", pid),
+                    &format!(
+                        "HOST_ALREADY_RUNNING: Reused existing Sunshine PID={} without duplication",
+                        pid
+                    ),
                 );
                 Ok(self.get_host_status())
             }
@@ -159,6 +269,46 @@ impl HostManager {
                 Err(err)
             }
         }
+    }
+
+    /// Starts or reuses Gaming host returning structured `GamingActionOutcome`.
+    pub fn start_gaming_action(&mut self) -> Result<GamingActionResult, HostError> {
+        let already_pid = self
+            .process_ctrl
+            .find_running_by_name("sunshine")
+            .into_iter()
+            .next();
+        let snap = self.start_gaming()?;
+        let outcome = if already_pid.is_some() {
+            GamingActionOutcome::HostAlreadyRunning
+        } else if snap.connection_status == "CONNECTION_NEEDS_ATTENTION" {
+            GamingActionOutcome::ConnectionNeedsAttention
+        } else {
+            GamingActionOutcome::HostReady
+        };
+        let message = match outcome {
+            GamingActionOutcome::HostAlreadyRunning => format!(
+                "HOST_ALREADY_RUNNING: Existing Sunshine PID {:?} preserved ({})",
+                snap.gaming_pid, snap.connection_status
+            ),
+            GamingActionOutcome::ConnectionNeedsAttention => format!(
+                "CONNECTION_NEEDS_ATTENTION: Managed Sunshine PID {:?} started on {}, network profile requires attention",
+                snap.gaming_pid,
+                snap.local_lan_ip.as_deref().unwrap_or("unknown")
+            ),
+            _ => format!(
+                "HOST_READY: Managed Sunshine PID {:?} ready on {}",
+                snap.gaming_pid,
+                snap.local_lan_ip.as_deref().unwrap_or("unknown")
+            ),
+        };
+        Ok(GamingActionResult {
+            outcome,
+            message,
+            session: self.get_session_status(),
+            details: snap.gaming_details,
+            warnings: snap.warnings,
+        })
     }
 
     /// Safely stops only a NexaDesk-managed Gaming engine instance.
@@ -185,8 +335,19 @@ impl HostManager {
         }
     }
 
-    /// Starts the Conditional Desktop engine bound strictly to the verified private LAN IP.
+    /// Starts the Desktop engine (returns `NotImplemented` when live launch is disabled).
     pub fn start_desktop(&mut self) -> Result<HostStatusSnapshot, HostError> {
+        if !self
+            .desktop
+            .desktop_status(self.process_ctrl.as_ref(), &self.registry, None)
+            .live_launch_supported
+        {
+            return Err(HostError::new(
+                ErrorCode::NotImplemented,
+                "NOT_IMPLEMENTED: Desktop Mode live launch is disabled in Milestone 2 until HDR tone-mapping and audio routing fixes are verified",
+            ));
+        }
+
         let caps = self.capability_probe.probe(self.state);
         let Some(lan_ip) = caps.active_lan_ip.as_deref() else {
             self.state = HostState::Failed;
@@ -209,11 +370,14 @@ impl HostManager {
                 self.record_event(
                     "INFO",
                     "desktop_adapter",
-                    &format!("Started managed Desktop agent PID={} on {}", rec.pid, lan_ip),
+                    &format!(
+                        "Started managed Desktop agent PID={} on {}",
+                        rec.pid, lan_ip
+                    ),
                 );
                 Ok(self.get_host_status())
             }
-            Ok(StartOutcome::ReusedExisting { pid }) => {
+            Ok(StartOutcome::ReusedExisting { pid, .. }) => {
                 self.active_mode = Some(EngineMode::Desktop);
                 self.active_engine = Some(EngineId::NexadeskDesktop);
                 self.state = HostState::Ready;
@@ -234,6 +398,17 @@ impl HostManager {
 
     /// Safely stops only a NexaDesk-managed Desktop engine instance.
     pub fn stop_desktop(&mut self) -> Result<HostStatusSnapshot, HostError> {
+        if !self
+            .desktop
+            .desktop_status(self.process_ctrl.as_ref(), &self.registry, None)
+            .live_launch_supported
+        {
+            return Err(HostError::new(
+                ErrorCode::NotImplemented,
+                "NOT_IMPLEMENTED: StopDesktop is disabled while Desktop Mode live launch is unimplemented",
+            ));
+        }
+
         self.state = HostState::Stopping;
         match self
             .desktop
@@ -287,7 +462,6 @@ impl HostManager {
         &mut self,
         requested: SessionPermissions,
     ) -> Result<SessionStatus, HostError> {
-        // Stage 3.6 rule: never pretend view-only/input toggles are secured if engine cannot enforce.
         if self.active_mode == Some(EngineMode::Gaming) && !requested.view {
             return Err(HostError::new(
                 ErrorCode::UnsupportedEngineCapability,
@@ -308,26 +482,37 @@ impl HostManager {
         Ok(self.get_session_status())
     }
 
-    /// Immediately terminates any NexaDesk-managed active engine session cleanly.
+    /// Immediately terminates any NexaDesk-managed active engine session cleanly without killing unmanaged apps.
     pub fn emergency_disconnect(&mut self) -> Result<HostStatusSnapshot, HostError> {
         self.state = HostState::Stopping;
         let g_res = self
             .gaming
             .stop_managed(self.process_ctrl.as_ref(), &mut self.registry);
-        let d_res = self
+        let d_res = if self
             .desktop
-            .stop_managed(self.process_ctrl.as_ref(), &mut self.registry);
+            .desktop_status(self.process_ctrl.as_ref(), &self.registry, None)
+            .live_launch_supported
+        {
+            self.desktop
+                .stop_managed(self.process_ctrl.as_ref(), &mut self.registry)
+        } else {
+            Ok(())
+        };
 
         self.awaiting_host_consent = false;
-        self.active_mode = None;
-        self.active_engine = None;
 
         if let Err(err) = g_res.and(d_res) {
-            self.state = HostState::Failed;
+            if err.code == ErrorCode::UnmanagedProcessProtected {
+                self.state = HostState::Ready;
+            } else {
+                self.state = HostState::Failed;
+            }
             self.record_event("WARN", "emergency_disconnect", &err.message);
             return Err(err);
         }
 
+        self.active_mode = None;
+        self.active_engine = None;
         self.state = HostState::Stopped;
         self.record_event(
             "WARN",
