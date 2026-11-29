@@ -44,7 +44,7 @@ fn run_ipc_cli(cmd: IpcCommand, allow_not_running_status: bool) -> i32 {
                 1
             }
         }
-        Err(err) if err.code == ErrorCode::Timeout => {
+        Err(err) if err.code == ErrorCode::Timeout && err.message.contains("NOT_RUNNING") => {
             let msg = serde_json::json!({
                 "runtime_state": "NOT_RUNNING",
                 "pipe": WINDOWS_PIPE_NAME,

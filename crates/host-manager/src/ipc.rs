@@ -465,7 +465,7 @@ pub fn call_windows_pipe(pipe_name: &str, request_json: &[u8]) -> Result<IpcResp
     let pipe_w: Vec<u16> = OsStr::new(pipe_name).encode_wide().chain(Some(0)).collect();
     unsafe {
         let mut handle = INVALID_HANDLE_VALUE;
-        for _ in 0..4 {
+        for _ in 0..40 {
             handle = CreateFileW(
                 pipe_w.as_ptr(),
                 GENERIC_READ | GENERIC_WRITE,
@@ -481,7 +481,10 @@ pub fn call_windows_pipe(pipe_name: &str, request_json: &[u8]) -> Result<IpcResp
             let err = std::io::Error::last_os_error();
             let raw = err.raw_os_error();
             if raw == Some(ERROR_PIPE_BUSY as i32) {
-                let _ = WaitNamedPipeW(pipe_w.as_ptr(), 3_000);
+                let waited = WaitNamedPipeW(pipe_w.as_ptr(), 1_000);
+                if waited == 0 {
+                    std::thread::sleep(std::time::Duration::from_millis(80));
+                }
                 continue;
             }
             if raw == Some(ERROR_FILE_NOT_FOUND as i32) {
@@ -496,7 +499,7 @@ pub fn call_windows_pipe(pipe_name: &str, request_json: &[u8]) -> Result<IpcResp
         if handle == INVALID_HANDLE_VALUE {
             return Err(HostError::new(
                 ErrorCode::Timeout,
-                "Timed out waiting for busy NexaDesk Named Pipe server",
+                "BUSY: Timed out waiting for busy NexaDesk Named Pipe server",
             ));
         }
 

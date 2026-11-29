@@ -637,5 +637,5 @@ fn probe_tcp_port(ip: &str, port: u16) -> bool {
     let Ok(addr) = format!("{ip}:{port}").parse::<SocketAddr>() else {
         return false;
     };
-    TcpStream::connect_timeout(&addr, Duration::from_millis(150)).is_ok()
+    TcpStream::connect_timeout(&addr, Duration::from_millis(60)).is_ok()
 }

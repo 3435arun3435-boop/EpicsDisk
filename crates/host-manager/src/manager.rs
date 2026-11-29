@@ -112,17 +112,17 @@ impl HostManager {
 
     /// Returns honest conditional Desktop availability and limitations without spawning Desktop agent.
     pub fn get_desktop_status(&self) -> DesktopStatusSnapshot {
-        let caps = self.capability_probe.probe(self.state);
+        let net = self.capability_probe.probe_fast_network(self.state);
         self.desktop.desktop_status(
             self.process_ctrl.as_ref(),
             &self.registry,
-            caps.active_lan_ip.as_deref(),
+            net.active_lan_ip.as_deref(),
         )
     }
 
     /// Returns a live status snapshot combining runtime engine health, ownership, ports, and network warnings.
     pub fn get_host_status(&mut self) -> HostStatusSnapshot {
-        let caps = self.capability_probe.probe(self.state);
+        let caps = self.capability_probe.probe_fast_network(self.state);
         let lan_ip = caps.active_lan_ip.as_deref();
         let (gaming_health, gaming_pid, gaming_managed) =
             self.gaming
@@ -220,7 +220,7 @@ impl HostManager {
 
     /// Starts or safely reuses the Gaming engine (`Sunshine`) without creating duplicates.
     pub fn start_gaming(&mut self) -> Result<HostStatusSnapshot, HostError> {
-        let caps = self.capability_probe.probe(self.state);
+        let caps = self.capability_probe.probe_fast_network(self.state);
         let Some(lan_ip) = caps.active_lan_ip.as_deref() else {
             self.state = HostState::Failed;
             self.record_failure("No active private LAN IPv4 address for Gaming host");
@@ -352,7 +352,7 @@ impl HostManager {
             ));
         }
 
-        let caps = self.capability_probe.probe(self.state);
+        let caps = self.capability_probe.probe_fast_network(self.state);
         let Some(lan_ip) = caps.active_lan_ip.as_deref() else {
             self.state = HostState::Failed;
             return Err(HostError::new(
@@ -438,7 +438,7 @@ impl HostManager {
 
     /// Returns current session visibility, consent, and honest per-engine permission support.
     pub fn get_session_status(&self) -> SessionStatus {
-        let caps = self.capability_probe.probe(self.state);
+        let caps = self.capability_probe.probe_fast_network(self.state);
         let support: Option<PermissionSupport> = match self.active_mode {
             Some(EngineMode::Gaming) => Some(self.gaming.permission_support()),
             Some(EngineMode::Desktop) => Some(self.desktop.permission_support()),

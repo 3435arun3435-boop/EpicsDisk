@@ -11,19 +11,78 @@ use crate::model::{
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+/// Lightweight LAN/profile snapshot returned by fast status polls without blocking on heavy GPU/HDR probes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RuntimeNetworkSummary {
+    pub active_lan_ip: Option<String>,
+    pub firewall_profile: Option<String>,
+    pub firewall_public_exposure_warning: bool,
+    pub limitations: Vec<String>,
+}
 
 /// Abstract capability probe trait allowing deterministic tests without live Windows hardware.
 pub trait CapabilityProbe: Send + Sync {
     fn probe(&self, host_state: HostState) -> WindowsCapabilityReport;
+
+    /// Fast network & policy summary for status polling and session startup.
+    fn probe_fast_network(&self, host_state: HostState) -> RuntimeNetworkSummary {
+        let caps = self.probe(host_state);
+        RuntimeNetworkSummary {
+            active_lan_ip: caps.active_lan_ip,
+            firewall_profile: caps.firewall_profile,
+            firewall_public_exposure_warning: caps.firewall_public_exposure_warning,
+            limitations: caps.limitations,
+        }
+    }
 }
 
 /// Live Windows 11 read-only capability probe. Never installs drivers or edits firewall/HDR.
 #[derive(Debug, Default)]
 pub struct WindowsCapabilityProbe;
 
+static FAST_NET_CACHE: OnceLock<Mutex<Option<(Instant, RuntimeNetworkSummary)>>> = OnceLock::new();
+
 impl CapabilityProbe for WindowsCapabilityProbe {
     fn probe(&self, host_state: HostState) -> WindowsCapabilityReport {
         probe_windows_capabilities(host_state)
+    }
+
+    fn probe_fast_network(&self, _host_state: HostState) -> RuntimeNetworkSummary {
+        let cache = FAST_NET_CACHE.get_or_init(|| Mutex::new(None));
+        if let Ok(guard) = cache.lock() {
+            if let Some((at, cached)) = &*guard {
+                if at.elapsed() < Duration::from_secs(5) {
+                    return cached.clone();
+                }
+            }
+        }
+
+        let (_adapter, active_lan_ip, firewall_profile) = detect_active_lan_and_profile();
+        let is_public = firewall_profile.as_deref() == Some("Public");
+        let mut limitations = vec![
+            "ViGEmBus v1.22.0 is EOL and retained for Phase 2/3 test reference only; production target is Alia5/VIIPER.".to_string(),
+            "macOS Host and MacBook Client remain DEFERRED due to unavailable Apple hardware.".to_string(),
+        ];
+        if is_public {
+            limitations.push(
+                "Active LAN network profile is currently Public; switch to Private for Sunshine Private/LocalSubnet rules."
+                    .to_string(),
+            );
+        }
+
+        let summary = RuntimeNetworkSummary {
+            active_lan_ip,
+            firewall_profile,
+            firewall_public_exposure_warning: is_public,
+            limitations,
+        };
+        if let Ok(mut guard) = cache.lock() {
+            *guard = Some((Instant::now(), summary.clone()));
+        }
+        summary
     }
 }
 
