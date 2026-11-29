@@ -5,6 +5,8 @@
 [CmdletBinding()]
 param(
     [switch]$NoPause,
+    [switch]$NoBrowser,
+    [switch]$ForceBrowser,
     [int]$TimeoutSeconds = 45
 )
 
@@ -89,11 +91,13 @@ if ($existing.Running) {
 }
 
 Write-Host '[STATE] CHECKING HOST PORTS'
+$webCfg = Get-NexaDeskSunshineWebConfig -SunshineExePath $sunInstall.Path
 $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
 $status = $null
 while ((Get-Date) -lt $deadline) {
     $status = Get-NexaDeskSunshineStatus -CheckIp $localIp
-    if ($status.Running -and $status.ExpectedPortsReady -and $status.LanReachable) {
+    $webReady = Test-LocalTcpPort -Address '127.0.0.1' -Port $webCfg.WebPort -TimeoutMs 500
+    if ($status.Running -and $status.ExpectedPortsReady -and $status.LanReachable -and $webReady) {
         break
     }
     Start-Sleep -Milliseconds 500
@@ -158,6 +162,19 @@ Write-Host ("Ports Ready: TCP [{0}] | UDP [{1}]" -f ($status.TcpPorts -join ',')
 Write-Host ''
 Write-Host 'Open Moonlight on your Android phone and select your NexaDesk PC.'
 Write-Host "Manual fallback IP in Moonlight (+ Add PC): $localIp"
+Write-Host ("Sunshine Local Web UI: {0} (origin_web_ui_allowed={1})" -f $webCfg.WebUiUrl, $webCfg.OriginWebUiAllowed)
+
+$webPortReady = Test-LocalTcpPort -Address '127.0.0.1' -Port $webCfg.WebPort -TimeoutMs 1000
+if (-not $NoBrowser) {
+    if ($webPortReady) {
+        $browserRes = Open-NexaDeskSunshineWebUi -Url $webCfg.WebUiUrl -Force:$ForceBrowser
+        Write-Host ("Browser Launch: {0}" -f $browserRes.Reason)
+        Write-NexaDeskLog -Message ("Browser launch: {0}" -f $browserRes.Reason)
+    } else {
+        Write-Host ("Browser Launch: Skipped because local Web UI port {0} is not ready yet." -f $webCfg.WebPort)
+        Write-NexaDeskLog -Level 'WARN' -Message ("Skipped browser launch: Web UI port {0} not ready." -f $webCfg.WebPort)
+    }
+}
 
 if ($needsAttention.Count -gt 0) {
     Write-Host ''

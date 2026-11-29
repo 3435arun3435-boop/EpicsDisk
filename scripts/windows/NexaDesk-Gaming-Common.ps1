@@ -303,6 +303,98 @@ function Get-NexaDeskSunshineStatus {
     }
 }
 
+function Get-NexaDeskSunshineWebConfig {
+    param([string]$SunshineExePath)
+
+    $port = 47990
+    $origin = 'pc'
+    $virtualSink = $null
+    $confPath = $null
+
+    if ($SunshineExePath) {
+        $dir = Split-Path $SunshineExePath -Parent
+        $candidate = Join-Path $dir 'config\sunshine.conf'
+        if (Test-Path $candidate -PathType Leaf) {
+            $confPath = $candidate
+            foreach ($line in (Get-Content -Path $candidate -ErrorAction SilentlyContinue)) {
+                $t = $line.Trim()
+                if (-not $t -or $t.StartsWith('#')) { continue }
+                if ($t -match '^([^=]+)=(.*)$') {
+                    $k = $matches[1].Trim()
+                    $v = $matches[2].Trim()
+                    if ($k -eq 'port' -and ($v -as [int])) {
+                        $port = [int]$v
+                    } elseif ($k -eq 'origin_web_ui_allowed' -and $v) {
+                        $origin = $v
+                    } elseif ($k -eq 'virtual_sink' -and $v) {
+                        $virtualSink = $v
+                    }
+                }
+            }
+        }
+    }
+
+    # Security boundary: prefer localhost when origin_web_ui_allowed is 'pc'; never mutate config.
+    $webUrl = "https://127.0.0.1:$port"
+    return [pscustomobject]@{
+        ConfigPath            = $confPath
+        WebPort               = $port
+        OriginWebUiAllowed    = $origin
+        VirtualSink           = $virtualSink
+        WebUiUrl              = $webUrl
+    }
+}
+
+function Open-NexaDeskSunshineWebUi {
+    param(
+        [Parameter(Mandatory = $true)][string]$Url,
+        [int]$DebounceSeconds = 20,
+        [switch]$Force
+    )
+
+    if (-not ($Url -match '^https://(127\.0\.0\.1|localhost):\d+$')) {
+        return [pscustomobject]@{
+            Opened  = $false
+            Skipped = $true
+            Reason  = 'Refused non-localhost Web UI URL per local security policy.'
+        }
+    }
+
+    $marker = Join-Path (Get-NexaDeskStateDir) 'last-webui-open.txt'
+    if (-not $Force -and (Test-Path $marker -PathType Leaf)) {
+        try {
+            $lastRaw = (Get-Content -Path $marker -Raw -Encoding UTF8).Trim()
+            if ($lastRaw) {
+                $lastUtc = [DateTime]::Parse($lastRaw).ToUniversalTime()
+                $ageSec = ((Get-Date).ToUniversalTime() - $lastUtc).TotalSeconds
+                if ($ageSec -lt $DebounceSeconds) {
+                    return [pscustomobject]@{
+                        Opened  = $false
+                        Skipped = $true
+                        Reason  = "Skipped duplicate browser launch (opened $([int]$ageSec)s ago)."
+                    }
+                }
+            }
+        } catch { }
+    }
+
+    try {
+        Start-Process $Url -ErrorAction Stop | Out-Null
+        (Get-Date).ToUniversalTime().ToString('o') | Set-Content -Path $marker -Encoding UTF8
+        return [pscustomobject]@{
+            Opened  = $true
+            Skipped = $false
+            Reason  = "Opened Sunshine Web UI at $Url"
+        }
+    } catch {
+        return [pscustomobject]@{
+            Opened  = $false
+            Skipped = $false
+            Reason  = "Failed to launch browser: $($_.Exception.Message)"
+        }
+    }
+}
+
 function Show-NexaDeskBalloon {
     param(
         [Parameter(Mandatory = $true)][string]$Title,
