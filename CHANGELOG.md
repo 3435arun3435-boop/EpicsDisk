@@ -4,6 +4,11 @@ All notable NexaDesk changes are recorded here. Entries describe committed, revi
 
 ## [Unreleased]
 
+### Added — 2026-11-29 (One-Click Gaming Host launchers, Desktop shortcuts & LAN diagnostics)
+- Added Windows One-Click Gaming Host scripts in `scripts/windows/` (`NexaDesk-Gaming-Common.ps1`, `Start-NexaDesk-Gaming.ps1`, `Stop-NexaDesk-Gaming.ps1`, `Check-NexaDesk-Gaming.ps1`, `Install-NexaDesk-Shortcuts.ps1`) with dynamic Sunshine discovery, private LAN IP detection, port readiness validation, duplicate-instance reuse, strict PID/StartTime ownership tracking (`%LOCALAPPDATA%\NexaDesk\gaming-host-state.json`), and Windows tray balloon notifications.
+- Installed user-level Desktop shortcuts (`START NEXADESK GAMING.lnk`, `STOP NEXADESK GAMING.lnk`) without requiring Administrator privileges or Windows startup entries.
+- Added user guide `docs/user-guides/ONE_CLICK_GAMING_GUIDE.md` and updated `DEVELOPMENT_STATUS.md`; verified end-to-end startup, duplicate prevention, safe stop, unmanaged-process protection, and `moto g34 5G` Moonlight LAN discovery/stream/reconnect (`10.227.248.12:47989`).
+
 ### Added — 2026-11-29 (Phase 2 closeout: audio stability A/B, Desktop LAN POC, firewall/WPA2 security & docs)
 - **Audio Stability Diagnostic (`PARTIAL` — `docs/phase-2/AUDIO_STABILITY_REPORT.md`):** Verified 0 Windows WASAPI/`VB-CABLE` host errors; measured 2.4 GHz Wi-Fi latency spikes (`40-299 ms` vs USB RNDIS `1-3 ms`), disabled USB selective suspend (`RTL8188ETV`), and ran Profile A vs Profile B (`Audio FX OFF` `10 ms` `1920 true` = `290` drops vs `Audio FX ON` `80 ms` `FrmCnt=3848` = `57` drops @ `10 Mbps`), 3 reconnects, and Windows HDR->SDR tone-mapping (`1080p @ 60 fps`). 20-minute sustained listening test remains open.
 - **Desktop Browser Viewer LAN POC (`PARTIAL` — `docs/phase-2/DESKTOP_VIEWER_POC_REPORT.md`):** Ran `nexa-agent.exe` (`10.227.248.12:19400/:19443`, TLS SHA-256 verified) with `moto g34 5G` Chrome WebRTC; SDR streamed `2.2-194.6 Mbps @ ~58 fps`, while Windows HDR produced a `76.0 Kbps` black screen (`capture.rs` `R16G16B16A16_FLOAT` vs `gpu.rs` `B8G8R8A8_UNORM`), upstream `<video muted>` had no audio, and mobile touch mouse was difficult (`DESK-05..06` `NOT RUN`).
