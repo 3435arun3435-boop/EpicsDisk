@@ -1920,6 +1920,27 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "650eef8c711430f1a879fdd01d4745a7deea475becfb90269c06775983bbf086"
 
 [[package]]
+name = "nexadesk-client-core"
+version = "0.1.0"
+dependencies = [
+ "hex",
+ "nexadesk-host-manager",
+ "serde",
+ "serde_json",
+ "sha2",
+]
+
+[[package]]
+name = "nexadesk-controller-core"
+version = "0.1.0"
+dependencies = [
+ "nexadesk-client-core",
+ "nexadesk-host-manager",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "nexadesk-desktop"
 version = "0.1.0"
 dependencies = [
@@ -1938,6 +1959,17 @@ dependencies = [
  "serde",
  "serde_json",
  "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "nexadesk-macos-client"
+version = "0.1.0"
+dependencies = [
+ "nexadesk-client-core",
+ "nexadesk-controller-core",
+ "nexadesk-host-manager",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

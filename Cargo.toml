@@ -1,7 +1,10 @@
 [workspace]
 members = [
     "crates/host-manager",
+    "crates/client-core",
+    "crates/controller-core",
     "apps/desktop/src-tauri",
+    "apps/macos/src-tauri",
 ]
 resolver = "2"
 

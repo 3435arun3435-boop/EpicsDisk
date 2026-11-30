@@ -1,0 +1,17 @@
+[package]
+name = "nexadesk-macos-client"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "NexaDesk Phase 4 macOS client native bridge shell (Apple hardware build/run pending)"
+
+[lib]
+name = "nexadesk_macos_client_lib"
+crate-type = ["rlib"]
+
+[dependencies]
+nexadesk-client-core = { path = "../../../crates/client-core" }
+nexadesk-controller-core = { path = "../../../crates/controller-core" }
+nexadesk-host-manager = { path = "../../../crates/host-manager" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"

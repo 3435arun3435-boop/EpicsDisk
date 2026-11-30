@@ -2,8 +2,8 @@
 
 **Backup Date:** 2026-11-30  
 **Canonical GitHub Repository:** `https://github.com/3435arun3435-boop/EpicsDisk.git`  
-**Active Development Branch:** `phase-3/native-host-manager`  
-**Overall Project Gate:** **Phase 3 — Software Implementation Verified / Physical Hardware Validation Open (Phase 4 NOT Started; `macOS` Deferred)**
+**Active Development Branch:** `phase-4/client-applications` (`phase-5/controller-gaming` at synced Milestone 1 baseline; `phase-3/native-host-manager` preserved at `949de0ed`)  
+**Overall Project Gate:** **Phase 4 & 5 Milestone 1 Software Verified / Physical Validation Pending (`G-1 = INCONCLUSIVE`; Apple HW `BLOCKED`)**
 
 ---
 
@@ -13,8 +13,10 @@
 |---|---|---|---|
 | **Phase 1 — Foundation** | `main` (`6af6d4e`) | **COMPLETE** | Architecture (`FINAL_ARCHITECTURE.md`, `ADR-0001`), 7-phase roadmap, Desktop vs Gaming engine split, mode precedence, controller/haptics spec, license/governance baseline, 0 broken links. |
 | **Phase 2 — Open-Source Engine POC** | `phase-2/final-poc-closeout` (`10bcb2c`, tag `phase-2-frozen-2026-11-29`) | **FORMALLY FROZEN** | Verified Windows toolchains, clean upstream builds (`SDL3`, `rustdesk-server`, `dollarkillerx/NexaDesk`, `moonlight-android`), `Sunshine v2026.914.233613` + `Moto G34 5G` live LAN gaming, `VB-CABLE` headless audio, `ViGEmBus` `PAD-02` USB OTG & `PAD-07` SDL3 probes, Private+LocalSubnet firewall cleanup, One-Click Gaming scripts. |
-| **Phase 3 — Native Host Manager & Stutter Stabilization** | `phase-3/native-host-manager` | **SOFTWARE COMPLETE / PHYSICAL VALIDATION PENDING** | Native Rust Host Manager (`crates/host-manager/`), Named Pipe IPC w/ current-user SID DACL, Tauri 2 + React 19 System Tray dashboard (`apps/desktop/`), GTX 1650 telemetry + 14-cause stutter classifier + adaptive profiles, LAN/VPN failover + recovery hardening, `VirtualGamepadBackend` + `VIIPER` proposal, Desktop HDR scRGB/`SurfaceCacheKey` + Audio state machine + Mobile Touch/Trackpad controller, `1s` soak collector (`4883482`), and G-1 Run 2 `INCONCLUSIVE` evidence preserved. |
-| **Phase 4–7** | — | **NOT STARTED** | Must NOT begin until Phase 3 physical validation gates (`G-1..G-4`, `D-1..D-3`, `N-1`, `V-1`) close honestly. |
+| **Phase 3 — Native Host Manager & Stutter Stabilization** | `phase-3/native-host-manager` (`949de0ed`) | **SOFTWARE COMPLETE / PHYSICAL VALIDATION PENDING** | Native Rust Host Manager (`crates/host-manager/`), Named Pipe IPC w/ current-user SID DACL, Tauri 2 + React 19 System Tray dashboard (`apps/desktop/`), GTX 1650 telemetry + 14-cause stutter classifier + adaptive profiles, LAN/VPN failover + recovery hardening, `VirtualGamepadBackend` + `VIIPER` proposal, Desktop HDR scRGB/`SurfaceCacheKey` + Audio state machine + Mobile Touch/Trackpad controller, `1s` soak collector (`4883482`), and G-1 Run 2 `INCONCLUSIVE` evidence preserved. |
+| **Phase 4 — Client Applications (Android + macOS)** | `phase-4/client-applications` | **MILESTONE 1 SOFTWARE VERIFIED / PHYSICAL PENDING (`macOS` HW `BLOCKED`)** | `crates/client-core` (`4/4` PASS), native Kotlin/Compose `apps/android` (`6/6` JUnit4 PASS + `app-debug.apk`), `apps/macos` Tauri/React shell + Swift bridge (`3/3` TS + `1/1` Rust PASS). Moto G34 physical tests pending; Apple hardware unavailable. |
+| **Phase 5 — Controller & Gaming Ecosystem** | `phase-5/controller-gaming` | **MILESTONE 1 SOFTWARE VERIFIED / HARDWARE & `V-1` PENDING** | `crates/controller-core` (`4/4` PASS), `AndroidControllerBridge` + `GCController` shim, zero kernel driver coupling (`VIIPER` remains `Unavailable`). Physical controllers & `V-1` approval pending. |
+| **Phase 6–7** | — | **NOT STARTED** | Deferred until Phase 3–5 physical validations close honestly. |
 
 ---
 

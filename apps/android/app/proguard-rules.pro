@@ -1,0 +1,1 @@
+# NexaDesk Android ProGuard baseline

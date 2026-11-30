@@ -1,0 +1,12 @@
+[package]
+name = "nexadesk-controller-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "NexaDesk Phase 5 capability-driven controller normalization, radial calibration, versioned mapping profiles, and haptics fallback"
+
+[dependencies]
+nexadesk-client-core = { path = "../client-core" }
+nexadesk-host-manager = { path = "../host-manager" }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
