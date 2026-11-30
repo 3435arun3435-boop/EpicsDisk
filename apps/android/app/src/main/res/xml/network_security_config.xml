@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Sunshine/GameStream initial /serverinfo & /pair handshake uses LAN HTTP :47989
+         before mutual TLS on :47984. All client calls enforce RFC1918/CGNAT validation
+         via HostAddressValidator before opening any socket. -->
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

@@ -10,9 +10,9 @@ Use this document to resume **NexaDesk** cleanly in a new workspace/session afte
   - **Phase 1:** Complete (`main` @ `6af6d4e`)
   - **Phase 2:** Formally frozen (`phase-2/final-poc-closeout` @ `10bcb2c`, tag `phase-2-frozen-2026-11-29`)
   - **Phase 3:** Native Host Manager, System Tray UI, Telemetry/Failover/Stutter Classifier, Desktop HDR/Audio/Mobile Input modules, Virtual Gamepad inspection (`949de0ed`); **physical validation remains OPEN** (`G-1 Run 2 = INCONCLUSIVE`; 9 physical gates open).
-  - **Phase 4 (`phase-4/client-applications`):** Milestone 1 software verified (`crates/client-core` `4/4`, native Kotlin/Compose `apps/android` `6/6` + `app-debug.apk`, `apps/macos` Tauri/React shell + Swift bridge `3/3` TS + `1/1` Rust); physical `Moto G34 5G` tests `PHYSICAL VALIDATION PENDING`, Apple hardware build/run `BLOCKED`.
-  - **Phase 5 (`phase-5/controller-gaming`):** Milestone 1 software verified (`crates/controller-core` `4/4`, `AndroidControllerBridge` + `GCController` shim, zero kernel driver coupling); physical controller tests & owner `V-1` sign-off pending.
-- **Active Branch:** `phase-4/client-applications` (with `phase-5/controller-gaming` synchronized at the Milestone 1 integration baseline)
+  - **Phase 4 (`phase-4/android-real-gaming-integration`):** Milestone 2 software verified (`crates/client-core` `4/4`, `apps/android` GameStream pairing/`AndroidKeyStore` vault/native Moonlight bridge `12/12` JUnit4 + `app-debug.apk`, `apps/macos` Tauri/React/Swift CI fix `3/3` TS + `1/1` Rust); physical `Moto G34 5G` tests `PHYSICAL VALIDATION PENDING`, Apple hardware build/run `BLOCKED`.
+  - **Phase 5 (`phase-5/controller-gaming`):** Milestone 1 software verified (`crates/controller-core` `4/4`, `AndroidControllerBridge` hot-unplug zeroing + haptic separation, zero kernel driver coupling); physical controller tests & owner `V-1` sign-off pending.
+- **Active Branch:** `phase-4/android-real-gaming-integration` (branched from `phase-4/client-applications` @ `eb0f0b8`)
 - **Completed Core Modules:** `manager.rs`, `ipc.rs`, `process.rs`, `adapters.rs`, `capabilities.rs`, `telemetry.rs`, `stutter.rs`, `gaming_profiles.rs`, `network_failover.rs`, `virtual_gamepad.rs`, `desktop_hdr.rs`, `desktop_audio.rs`, `desktopInputController.ts`, PowerShell 1s soak/incident scripts (`Start-NexaDesk-Gaming-SoakTest.ps1`, `Mark-NexaDesk-Incident.ps1`).
 
 ---

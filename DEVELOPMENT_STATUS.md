@@ -1,8 +1,8 @@
 # Development Status
 
 **Project:** NexaDesk (working title; active GitHub development remote: `https://github.com/3435arun3435-boop/EpicsDisk.git`; planned public product slug: `nexadesk-personal-control`)  
-**Current phase:** Phase 4 & Phase 5 Milestone 1 Implementation (`phase-4/client-applications` & `phase-5/controller-gaming`, branched from Phase 3 `phase-3/native-host-manager` @ `949de0ed`; Phase 2 frozen at `phase-2-frozen-2026-11-29` @ `10bcb2c`; Phase 1 closed on `main`)  
-**Status:** Phase 2 formally **FROZEN** (`phase-2-frozen-2026-11-29`, [PHASE_2_FINAL_FREEZE.md](docs/releases/PHASE_2_FINAL_FREEZE.md)). Phase 3 on `phase-3/native-host-manager` (`949de0ed`) remains **SOFTWARE COMPLETE / PHYSICAL VALIDATION PENDING** (`G-1 Run 2 = INCONCLUSIVE`; all 9 physical validation items `G-1..G-4`, `D-1..D-3`, `N-1`, `V-1` remain open/unverified). Phase 4 & Phase 5 Milestone 1 software foundations (`crates/client-core`, `crates/controller-core`, native Android Compose app `apps/android`, cross-platform Tauri/React macOS client shell `apps/macos` + `platform/macos/NexaDeskMacBridge.swift`, and `.github/workflows/ci-nexadesk.yml`) are implemented and passing all automated unit/build checks (`42/42` Rust workspace, `6/6` Android JUnit4 + debug APK, `3/3` macOS TS + Vite, `9/9` Desktop TS + Vite, `23/23` PowerShell); physical Moto G34, physical controller hardware, and Apple hardware checks remain **`PHYSICAL VALIDATION PENDING`** / **`BLOCKED — Apple hardware unavailable`**.  
+**Current phase:** Phase 4 Milestone 2 & Phase 5 Milestone 1 Implementation (`phase-4/android-real-gaming-integration`, branched from `phase-4/client-applications` @ `eb0f0b8`; Phase 3 preserved on `phase-3/native-host-manager` @ `949de0ed`; Phase 2 frozen at `phase-2-frozen-2026-11-29` @ `10bcb2c`; Phase 1 closed on `main`)  
+**Status:** Phase 2 formally **FROZEN** (`phase-2-frozen-2026-11-29`, [PHASE_2_FINAL_FREEZE.md](docs/releases/PHASE_2_FINAL_FREEZE.md)). Phase 3 (`phase-3/native-host-manager` @ `949de0ed`) remains **SOFTWARE COMPLETE / PHYSICAL VALIDATION PENDING** (`G-1 Run 2 = INCONCLUSIVE`; 9 physical gates open). Phase 4 Milestone 2 (`apps/android/` clean-room GameStream HTTP/HTTPS `:47989/:47984` pairing, `AndroidKeyStore` AES-256-GCM persistent vault, NSD timeout/probing, native Moonlight separate-process handoff per `ADR-0004`, CI fix removing `swiftc || true` + `import ApplicationServices`) and Phase 5 Milestone 1 pass all software & build checks (`42/42` Rust workspace, `12/12` Android JUnit4 + `app-debug.apk`, `3/3` macOS TS + Vite, `9/9` Desktop TS + Vite, `23/23` PowerShell); live Moto G34 physical tests, physical controller tests, and Apple hardware checks remain **`PHYSICAL VALIDATION PENDING`** / **`BLOCKED — Apple hardware unavailable`**.  
 **Last updated:** 2026-11-30
 
 ## Completed in Phase 1
@@ -26,13 +26,19 @@
 - [ ] Optional: install GitHub CLI (`winget install --id GitHub.cli -e --source winget`) and sign in (`gh auth login`) if `gh` automation is desired.
 - [ ] Phase 2 toolchain installation (only install required SDKs/compilers for builds you choose to run locally): Rust/Cargo, MSVC C++ Build Tools, CMake, Ninja, .NET SDK, Android Studio + SDK + NDK, Qt 6.11+, and physical Xbox/HID controllers.
 
-## Not implemented (intentionally deferred to Phases 2–7)
+## Not implemented (historical Phase 1 baseline — reconciled `2026-11-30`)
 
-- [ ] RustDesk / `dollarkillerx/NexaDesk` / Sunshine / Moonlight build and integration proof-of-concepts.
-- [ ] Windows or macOS screen capture, audio capture, or live video streaming.
-- [ ] Android or macOS client applications.
-- [ ] Gamepad enumeration, input injection, dead-zone processing, and physical controller rumble tests.
-- [ ] Internet relay or control-plane deployment.
+> **[2026-11-30 Reconciliation]:** The checklist below was originally written during Phase 1 (`main` @ `6af6d4e`) and is preserved verbatim for historical accuracy. Subsequent phases implemented:
+> - **Phase 2 (`phase-2-frozen-2026-11-29` @ `10bcb2c`):** Engine POCs verified and frozen.
+> - **Phase 3 (`phase-3/native-host-manager` @ `949de0ed`):** Native Windows Host Manager, Tauri desktop tray UI, telemetry, and soak tools (9 physical gates still `PENDING`).
+> - **Phase 4 & 5 (`phase-4/*`, `phase-5/controller-gaming`):** Shared `crates/client-core/`, `crates/controller-core/`, native Kotlin/Compose Android app (`apps/android/`), and cross-platform macOS client shell (`apps/macos/` + `platform/macos/NexaDeskMacBridge.swift`) are now implemented and verified in CI/unit tests (`PHYSICAL VALIDATION PENDING`; Apple hardware `BLOCKED`).
+> - **Unimplemented / Still Deferred:** Public internet relay/control-plane deployment (Phase 6), live non-conditional Desktop Mode stream release, and verified Apple hardware execution.
+
+- [x] *(Reconciled in Phase 2)* RustDesk / `dollarkillerx/NexaDesk` / Sunshine / Moonlight build and integration proof-of-concepts.
+- [ ] *(Partial / Conditional — Desktop live launch gated)* Windows or macOS screen capture, audio capture, or live video streaming (`Sunshine` gaming streaming works in Phase 2 POC; Desktop browser viewer HDR/audio/touch and `macOS` remain gated/blocked).
+- [x] *(Reconciled in Phase 4 Milestone 1 & 2)* Android client (`apps/android/`) and macOS client shell (`apps/macos/`) implemented (`Moto G34 5G` physical tests `PENDING`; Apple hardware build/run `BLOCKED`).
+- [x] *(Software Foundation Reconciled in Phase 5.1; Hardware Pending)* Pure-Rust normalized gamepad model & Android `InputManager` bridge (`crates/controller-core/`, `AndroidControllerBridge.kt`) implemented (`PAD-02` verified via `ViGEmBus` test driver; Bluetooth/HID/PlayStation & `VIIPER` `V-1` production driver still `PENDING`).
+- [ ] Internet relay or control-plane deployment (deferred to Phase 6).
 
 ## Phase 2 progress & blockers (`2026-11-28`)
 

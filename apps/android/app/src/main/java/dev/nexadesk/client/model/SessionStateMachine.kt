@@ -46,7 +46,14 @@ class SessionStateMachine {
 
         when (event) {
             SessionEvent.BeginDiscovery -> {
-                if (state !in setOf(ClientSessionState.DISCONNECTED, ClientSessionState.ERROR, ClientSessionState.READY)) {
+                if (state !in setOf(
+                        ClientSessionState.DISCONNECTED,
+                        ClientSessionState.DISCOVERING,
+                        ClientSessionState.CONNECTED,
+                        ClientSessionState.ERROR,
+                        ClientSessionState.READY
+                    )
+                ) {
                     return Result.failure(IllegalStateException("Cannot discover from $state"))
                 }
                 state = ClientSessionState.DISCOVERING
@@ -54,7 +61,14 @@ class SessionStateMachine {
             }
 
             SessionEvent.BeginPairing -> {
-                if (state !in setOf(ClientSessionState.DISCONNECTED, ClientSessionState.DISCOVERING, ClientSessionState.CONNECTED)) {
+                if (state !in setOf(
+                        ClientSessionState.DISCONNECTED,
+                        ClientSessionState.DISCOVERING,
+                        ClientSessionState.CONNECTED,
+                        ClientSessionState.READY,
+                        ClientSessionState.ERROR
+                    )
+                ) {
                     return Result.failure(IllegalStateException("Cannot pair from $state"))
                 }
                 state = ClientSessionState.PAIRING

@@ -1,46 +1,71 @@
 package dev.nexadesk.client
 
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.view.KeyEvent
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import dev.nexadesk.client.controller.AndroidControllerBridge
-import dev.nexadesk.client.controller.AndroidControllerInfo
 import dev.nexadesk.client.desktop.DesktopInputSink
 import dev.nexadesk.client.desktop.DesktopTouchController
 import dev.nexadesk.client.discovery.AndroidNsdHostBrowser
-import dev.nexadesk.client.discovery.DiscoveredHost
-import dev.nexadesk.client.discovery.DiscoverySource
-import dev.nexadesk.client.model.ClientSessionState
-import dev.nexadesk.client.model.EngineMode
-import dev.nexadesk.client.model.SessionEvent
-import dev.nexadesk.client.model.SessionPermissions
-import dev.nexadesk.client.model.SessionStateMachine
-import dev.nexadesk.client.security.InMemoryCredentialStorage
-import dev.nexadesk.client.security.PairingAuthManager
+import dev.nexadesk.client.protocol.RealSunshineHttpTransport
+import dev.nexadesk.client.security.AndroidKeyStoreAesGcmCipher
+import dev.nexadesk.client.security.PersistentKeystoreVault
+import dev.nexadesk.client.session.AndroidGamingCoordinator
+import dev.nexadesk.client.session.GamingUiSnapshot
+import dev.nexadesk.client.streaming.AndroidMoonlightLauncher
 import dev.nexadesk.client.ui.NexaDeskClientApp
 import dev.nexadesk.client.ui.NexaDeskTheme
+import java.io.File
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
-    private val stateMachine = SessionStateMachine()
-    private val credentialStore = InMemoryCredentialStorage()
-    private val discovered = mutableStateListOf<DiscoveredHost>()
-    private var controllers by mutableStateOf<List<AndroidControllerInfo>>(emptyList())
-    private var sessionState by mutableStateOf(ClientSessionState.DISCONNECTED)
-    private var diagnostic by mutableStateOf("Ready for LAN discovery or manual IP entry.")
-    private var permissions by mutableStateOf(SessionPermissions())
-    private var darkTheme by mutableStateOf(true)
-    private var inputTrace by mutableStateOf("")
+    private val ioExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
 
+    private lateinit var coordinator: AndroidGamingCoordinator
     private lateinit var touchController: DesktopTouchController
     private lateinit var controllerBridge: AndroidControllerBridge
     private lateinit var nsdBrowser: AndroidNsdHostBrowser
 
+    private var uiSnapshot by mutableStateOf(GamingUiSnapshot())
+    private var darkTheme by mutableStateOf(true)
+    private var inputTrace by mutableStateOf("")
+    private var hapticTrace by mutableStateOf("")
+
+    private fun publishOnMain(next: GamingUiSnapshot) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            uiSnapshot = next
+        } else {
+            mainHandler.post { uiSnapshot = next }
+        }
+    }
+
+    private fun runBackground(work: () -> GamingUiSnapshot) {
+        ioExecutor.execute {
+            val next = work()
+            publishOnMain(next)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        val vaultFile = File(filesDir, "nexadesk_trusted_hosts_v1.vault")
+        val vault = PersistentKeystoreVault(vaultFile, AndroidKeyStoreAesGcmCipher())
+        coordinator = AndroidGamingCoordinator(
+            vault = vault,
+            transport = RealSunshineHttpTransport(),
+            streamLauncher = AndroidMoonlightLauncher(this)
+        )
+        uiSnapshot = coordinator.currentSnapshot()
 
         touchController = DesktopTouchController(
             sink = object : DesktopInputSink {
@@ -64,89 +89,135 @@ class MainActivity : ComponentActivity() {
 
         controllerBridge = AndroidControllerBridge(
             context = this,
-            onControllersChanged = { controllers = it },
-            onControllerResetZero = { id -> diagnostic = "Controller $id removed; neutral reset emitted." }
+            onControllersChanged = { pads ->
+                publishOnMain(coordinator.updateControllers(pads))
+            },
+            onControllerResetZero = { id, _ ->
+                inputTrace = "Controller $id removed/reset; neutral all-zero state emitted."
+            },
+            onPadFrameUpdated = { id, frame ->
+                inputTrace = "Pad $id: LX=%.2f LY=%.2f RT=%.2f Keys=%d".format(
+                    frame.lx,
+                    frame.ly,
+                    frame.rt,
+                    frame.pressedKeyCodes.size
+                )
+            }
         )
 
         nsdBrowser = AndroidNsdHostBrowser(
             context = this,
             onHostResolved = { host ->
-                if (discovered.none { it.ipAddress == host.ipAddress }) {
-                    discovered.add(host)
-                }
+                runBackground { coordinator.onNsdHostDiscovered(host) }
             },
-            onDiscoveryDiagnostic = { msg -> diagnostic = msg }
+            onDiscoveryDiagnostic = { msg ->
+                val cur = coordinator.currentSnapshot()
+                publishOnMain(cur.copy(diagnostic = msg))
+            },
+            onDiscoveryTimeout = {
+                publishOnMain(coordinator.markDiscoveryFinished())
+            }
         )
+
+        // Probe saved trusted hosts online status cleanly on startup.
+        if (uiSnapshot.trustedHosts.isNotEmpty()) {
+            val initialIds = uiSnapshot.trustedHosts.map { it.ipAddress to it.httpPort }
+            ioExecutor.execute {
+                for ((ip, port) in initialIds) {
+                    publishOnMain(coordinator.probeAndRefreshHost(ip, port))
+                }
+            }
+        }
 
         setContent {
             NexaDeskTheme(darkTheme = darkTheme) {
                 NexaDeskClientApp(
-                    sessionState = sessionState,
-                    discoveredHosts = discovered,
-                    discoveryDiagnostic = diagnostic,
-                    controllers = controllers,
-                    permissions = permissions,
+                    snapshot = uiSnapshot,
                     darkTheme = darkTheme,
                     onToggleTheme = { darkTheme = it },
                     onStartNsdScan = {
-                        stateMachine.apply(SessionEvent.BeginDiscovery)
-                        sessionState = stateMachine.state
+                        publishOnMain(coordinator.markDiscoveryStarted())
                         nsdBrowser.startDiscovery()
                     },
                     onAddManualHost = { ip ->
-                        if (discovered.none { it.ipAddress == ip }) {
-                            discovered.add(
-                                DiscoveredHost(
-                                    hostId = "manual-$ip",
-                                    displayName = "Windows Host ($ip)",
-                                    ipAddress = ip,
-                                    port = 47989,
-                                    source = DiscoverySource.MANUAL_IP,
-                                    hostFingerprintSha256 = "pending-tls-pair"
-                                )
-                            )
-                        }
-                        diagnostic = "Validated LAN endpoint $ip (pair/connect via live Sunshine or Host Manager)."
+                        runBackground { coordinator.addManualHostAndProbe(ip) }
                     },
-                    onPairHost = { host, pin ->
-                        diagnostic = if (pin.length >= 4) {
-                            "Pairing request prepared for ${host.ipAddress} (live host handshake occurs over LAN RTSP/IPC)."
-                        } else {
-                            "Enter the pairing code displayed by your Windows Host."
+                    onSelectHost = { hostId ->
+                        publishOnMain(coordinator.selectHost(hostId))
+                    },
+                    onProbeHost = { host ->
+                        runBackground { coordinator.probeAndRefreshHost(host.ipAddress, host.port) }
+                    },
+                    onPairHost = { host ->
+                        runBackground {
+                            coordinator.pairHost(host) { progressSnapshot ->
+                                publishOnMain(progressSnapshot)
+                            }
                         }
+                    },
+                    onConnectTrustedHost = { hostId ->
+                        runBackground { coordinator.connectAndSyncTrustedHost(hostId) }
                     },
                     onUnpairHost = { hostId ->
-                        PairingAuthManager.unpair(hostId, credentialStore)
-                        diagnostic = "Revoked local credential for $hostId."
+                        runBackground { coordinator.unpairAndRevoke(hostId) }
+                    },
+                    onSelectApp = { appId ->
+                        publishOnMain(coordinator.selectApp(appId))
                     },
                     onRequestMode = { mode ->
-                        if (mode == EngineMode.DESKTOP) {
-                            diagnostic = "Desktop live launch stays conditional pending HDR/audio host readiness."
-                        } else {
-                            stateMachine.apply(SessionEvent.RequestStartMode(mode))
-                            sessionState = stateMachine.state
-                        }
+                        runBackground { coordinator.requestMode(mode) }
+                    },
+                    onPollStreamStatus = { hostId ->
+                        runBackground { coordinator.pollHostStreamActivation(hostId) }
                     },
                     onStopMode = {
                         touchController.releaseAllHeldInputs()
-                        stateMachine.apply(SessionEvent.RequestStopMode)
-                        stateMachine.apply(SessionEvent.ModeStopped)
-                        sessionState = stateMachine.state
+                        controllerBridge.releaseAllControllersZero()
+                        runBackground { coordinator.stopGamingStream() }
                     },
                     onToggleViewOnly = { viewOnly ->
-                        permissions = permissions.copy(input = !viewOnly)
                         touchController.setInputAllowed(!viewOnly)
+                        controllerBridge.setInputAllowed(!viewOnly)
+                        publishOnMain(coordinator.setViewOnly(viewOnly))
                     },
                     onDisconnectHost = {
+                        nsdBrowser.stopDiscovery()
                         touchController.releaseAllHeldInputs()
-                        stateMachine.apply(SessionEvent.Disconnect)
-                        sessionState = stateMachine.state
+                        controllerBridge.releaseAllControllersZero()
+                        publishOnMain(coordinator.disconnectSession())
+                    },
+                    onUpdateQuality = { q ->
+                        publishOnMain(coordinator.updateQuality(q))
+                    },
+                    onDeadzoneChanged = { dz ->
+                        controllerBridge.setDeadzone(dz)
+                    },
+                    onTogglePhoneVibration = { enabled ->
+                        publishOnMain(coordinator.setPhoneVibrationFallback(enabled))
+                    },
+                    onTestControllerHaptic = { pad ->
+                        val outcome = controllerBridge.triggerTestHaptic(
+                            pad,
+                            coordinator.currentSnapshot().allowPhoneVibrationFallback
+                        )
+                        hapticTrace = "Haptic dispatch result: $outcome"
                     },
                     touchController = touchController,
-                    lastInputTrace = inputTrace
+                    lastInputTrace = inputTrace,
+                    lastHapticStatus = hapticTrace
                 )
             }
         }
+    }
+
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
+        if (controllerBridge.handleGenericMotionEvent(event)) return true
+        return super.onGenericMotionEvent(event)
+    }
+
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (controllerBridge.handleKeyEvent(event)) return true
+        return super.dispatchKeyEvent(event)
     }
 
     override fun onStart() {
@@ -154,16 +225,29 @@ class MainActivity : ComponentActivity() {
         controllerBridge.startListening()
     }
 
+    override fun onResume() {
+        super.onResume()
+        runBackground { coordinator.onAppResumed() }
+    }
+
     override fun onPause() {
-        super.onPause()
-        // Prevent held touch drag or keyboard keys staying active when app backgrounds.
+        nsdBrowser.stopDiscovery()
         touchController.releaseAllHeldInputs()
+        controllerBridge.releaseAllControllersZero()
+        publishOnMain(coordinator.onAppBackgrounded())
+        super.onPause()
     }
 
     override fun onStop() {
-        super.onStop()
-        nsdBrowser.stopDiscovery()
         controllerBridge.stopListening()
-        touchController.releaseAllHeldInputs()
+        controllerBridge.releaseAllControllersZero()
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        nsdBrowser.stopDiscovery()
+        controllerBridge.releaseAllControllersZero()
+        ioExecutor.shutdownNow()
+        super.onDestroy()
     }
 }

@@ -31,6 +31,10 @@ interface CredentialStorage {
     fun remove(hostId: String)
 }
 
+@Deprecated(
+    message = "Non-persistent test store only. Use PersistentKeystoreVault backed by AndroidKeyStoreAesGcmCipher in production.",
+    replaceWith = ReplaceWith("PersistentKeystoreVault")
+)
 class InMemoryCredentialStorage : CredentialStorage {
     private val map = linkedMapOf<String, PairedHostCredential>()
     override fun save(credential: PairedHostCredential) {

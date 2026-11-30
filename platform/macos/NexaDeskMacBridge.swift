@@ -5,6 +5,7 @@
 #if os(macOS)
 import Foundation
 import CoreGraphics
+import ApplicationServices
 import GameController
 
 public struct MacOsCapabilitySnapshot: Codable {

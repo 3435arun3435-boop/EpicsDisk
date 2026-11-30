@@ -57,15 +57,16 @@
 
 ---
 
-### Phase 4 — Client Development (`0%` Implementation)
-- **Done:** Architecture scope (`Android` gaming-first, `macOS` desktop-first, mode precedence, manual override) and `apps/` scaffold docs.
-- **Remaining:** Build unified **NexaDesk Android** (`Kotlin + Jetpack Compose` wrapping native Moonlight video/controller pipeline + Desktop adapter) and **NexaDesk macOS** (`Tauri 2 / Swift` + Moonlight Qt/native path), replacing Phase 2 manual PIN/IP/Web UI flows with 1-tap trusted-device auto-connect.
+### Phase 4 — Client Development (`Milestone 2 Active` on `phase-4/android-real-gaming-integration`; `[2026-11-30 Reconciliation]`)
+- **Historical Phase 3 Note Preserved:** Prior to branching `phase-4/client-applications` (`eb0f0b8`), Phase 4 was tracked at `0%` implementation while Phase 3 stabilization ran.
+- **Done:** Architecture scope + `ADR-0004`, shared Rust protocol core (`crates/client-core/`), native Kotlin + Jetpack Compose Android client (`apps/android/`) with real GameStream HTTP/HTTPS discovery/pairing/session polling + `AndroidKeyStore`-backed persistent credentials + separate-process native Moonlight handoff, and cross-platform macOS Tauri/React/Swift shell (`apps/macos/` + `platform/macos/`).
+- **Remaining:** Physical `Moto G34 5G` E2E gaming/pairing verification (`PHYSICAL VALIDATION PENDING`), macOS Apple hardware validation (`BLOCKED — Apple hardware unavailable`), and unblocking Desktop Mode host HDR/WebRTC audio.
 
 ---
 
-### Phase 5 — Gaming & Controller (`~5%` Spec / `0%` Hardware & Passthrough)
-- **Done:** [CONTROLLER_AND_HAPTICS_SPEC.md](../controllers/CONTROLLER_AND_HAPTICS_SPEC.md) + Phase 2 SDL3/Moonlight/Sunshine/driver source audits.
-- **Remaining:** Implement runtime capability detection (`SDL3` HIDAPI vs XInput limits, Android `InputManager` + `VibratorManager`, macOS `GCController`), dead-zone/stick calibration, hot-plug disconnect cleanup (anti-stuck buttons), split dual-rumble vs. trigger-haptics vs. phone-vibration fallback, touchscreen virtual overlay, and execute full `PAD-01`..`PAD-10` acceptance matrix.
+### Phase 5 — Gaming & Controller (`Milestone 1 Verified / Hardware Pending` on `phase-5/controller-gaming`; `[2026-11-30 Reconciliation]`)
+- **Done:** [CONTROLLER_AND_HAPTICS_SPEC.md](../controllers/CONTROLLER_AND_HAPTICS_SPEC.md), Phase 2 SDL3/driver audits, pure-Rust normalized controller engine (`crates/controller-core/` `4/4` PASS), Android `InputManager`/`VibratorManager` hot-plug bridge & dead-zone calibration (`apps/android/`), and macOS `GCController` shim (`platform/macos/`).
+- **Remaining:** Interactive calibration visualizer/remapping UI (Milestone 5.3), physical controller matrix (`PAD-01`..`PAD-10` excluding completed `PAD-02`/`PAD-07`), and owner `V-1` driver approval (`Alia5/VIIPER`).
 
 ---
 

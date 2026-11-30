@@ -1,8 +1,12 @@
 package dev.nexadesk.client
 
+import dev.nexadesk.client.controller.AndroidControllerFamily
 import dev.nexadesk.client.controller.AndroidControllerInfo
 import dev.nexadesk.client.controller.AndroidControllerMath
 import dev.nexadesk.client.controller.AndroidControllerTransport
+import dev.nexadesk.client.controller.ControllerInputStateTracker
+import dev.nexadesk.client.controller.HapticDispatchResult
+import dev.nexadesk.client.controller.NormalizedPadFrame
 import dev.nexadesk.client.desktop.DesktopInputSink
 import dev.nexadesk.client.desktop.DesktopTouchController
 import dev.nexadesk.client.desktop.PointerInputMode
@@ -64,14 +68,43 @@ class DesktopTouchAndControllerTest {
         assertEquals(0f, ny, 0.01f)
 
         val noRumblePad = AndroidControllerInfo(
+            deviceId = 7,
             sessionScopedId = "pad-1",
             displayName = "Generic BT",
             vendorId = 1,
             productId = 2,
             transport = AndroidControllerTransport.BLUETOOTH,
+            family = AndroidControllerFamily.GENERIC_HID,
             hasHardwareRumble = false,
             isDualSenseOrPlayStation = false
         )
         assertFalse(AndroidControllerMath.canUseHardwareRumble(noRumblePad))
+        assertTrue(
+            AndroidControllerMath.planHapticDispatch(noRumblePad, allowPhoneFallback = false, hasPhoneVibrator = true)
+                is HapticDispatchResult.Unsupported
+        )
+        assertTrue(
+            AndroidControllerMath.planHapticDispatch(noRumblePad, allowPhoneFallback = true, hasPhoneVibrator = true)
+                is HapticDispatchResult.PhoneFallbackVibrated
+        )
+    }
+
+    @Test
+    fun controllerHotUnplugAndViewOnlyEmitZeroNeutralFrames() {
+        val tracker = ControllerInputStateTracker(initialDeadzone = 0.1f)
+        tracker.updateAxes(deviceId = 9, rawLx = 0.85f, rawLy = -0.6f, rawRx = 0f, rawRy = 0f, rawLt = 0.5f, rawRt = 0.9f)
+        val pressed = tracker.updateKey(deviceId = 9, keyCode = 96, pressed = true)
+        assertTrue(pressed.pressedKeyCodes.contains(96))
+        assertTrue(pressed.lx > 0.5f)
+
+        val unplugReset = tracker.onDeviceRemoved(9)
+        assertEquals(NormalizedPadFrame(), unplugReset)
+        assertEquals(NormalizedPadFrame(), tracker.snapshot(9))
+
+        tracker.updateAxes(deviceId = 10, rawLx = 1f, rawLy = 1f, rawRx = 0f, rawRy = 0f, rawLt = 1f, rawRt = 1f)
+        tracker.updateKey(deviceId = 10, keyCode = 97, pressed = true)
+        val lockResets = tracker.setInputAllowed(false)
+        assertEquals(1, lockResets.size)
+        assertEquals(NormalizedPadFrame(), lockResets[0].second)
     }
 }

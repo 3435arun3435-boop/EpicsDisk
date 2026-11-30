@@ -1,0 +1,572 @@
+package dev.nexadesk.client.session
+
+import dev.nexadesk.client.controller.AndroidControllerInfo
+import dev.nexadesk.client.discovery.DiscoveredHost
+import dev.nexadesk.client.discovery.DiscoverySource
+import dev.nexadesk.client.discovery.HostAddressValidation
+import dev.nexadesk.client.discovery.HostAddressValidator
+import dev.nexadesk.client.discovery.HostOnlineState
+import dev.nexadesk.client.model.ClientSessionState
+import dev.nexadesk.client.model.EngineMode
+import dev.nexadesk.client.model.SessionEvent
+import dev.nexadesk.client.model.SessionPermissions
+import dev.nexadesk.client.model.SessionStateMachine
+import dev.nexadesk.client.model.StreamQualityConfig
+import dev.nexadesk.client.protocol.GameStreamPairOutcome
+import dev.nexadesk.client.protocol.HostControlOutcome
+import dev.nexadesk.client.protocol.HostProbeOutcome
+import dev.nexadesk.client.protocol.SunshineAppEntry
+import dev.nexadesk.client.protocol.SunshineCrypto
+import dev.nexadesk.client.protocol.SunshineHttpTransport
+import dev.nexadesk.client.protocol.SunshineProtocolClient
+import dev.nexadesk.client.security.ClientIdentityMaterial
+import dev.nexadesk.client.security.PersistentKeystoreVault
+import dev.nexadesk.client.security.TrustedHostRecord
+import dev.nexadesk.client.streaming.GamingStreamLauncher
+import dev.nexadesk.client.streaming.MoonlightEngineAvailability
+import dev.nexadesk.client.streaming.StreamLaunchResult
+
+data class GamingUiSnapshot(
+    val sessionState: ClientSessionState = ClientSessionState.DISCONNECTED,
+    val hosts: List<DiscoveredHost> = emptyList(),
+    val selectedHostId: String? = null,
+    val trustedHosts: List<TrustedHostRecord> = emptyList(),
+    val apps: List<SunshineAppEntry> = emptyList(),
+    val selectedAppId: String? = null,
+    val activePinChallenge: String? = null,
+    val diagnostic: String = "Ready for LAN discovery or manual host IP entry.",
+    val scanningLan: Boolean = false,
+    val pairingInProgress: Boolean = false,
+    val lastMeasuredRttMs: Long? = null,
+    val liveHostState: String = "",
+    val liveCurrentGameId: Int = 0,
+    val activeStreamPackage: String? = null,
+    val permissions: SessionPermissions = SessionPermissions(),
+    val quality: StreamQualityConfig = StreamQualityConfig(),
+    val moonlightEngine: MoonlightEngineAvailability = MoonlightEngineAvailability(false, null, null, false),
+    val controllers: List<AndroidControllerInfo> = emptyList(),
+    val allowPhoneVibrationFallback: Boolean = false,
+    val clientUniqueIdHex: String = ""
+)
+
+/**
+ * Coordinates real LAN discovery probes, GameStream 5-phase pairing, Android Keystore persistence,
+ * mutual-TLS `/serverinfo` & `/applist` sync, and native Moonlight separate-process handoff.
+ * Guarantees `GAMING_ACTIVE` is only entered when the live host confirms active streaming.
+ */
+class AndroidGamingCoordinator(
+    private val vault: PersistentKeystoreVault,
+    transport: SunshineHttpTransport,
+    private val streamLauncher: GamingStreamLauncher
+) {
+    private val protocol = SunshineProtocolClient(transport)
+    private val stateMachine = SessionStateMachine()
+    private val identity: ClientIdentityMaterial = vault.getOrCreateClientIdentity()
+    private val lock = Any()
+
+    private var state = GamingUiSnapshot(
+        trustedHosts = vault.listTrustedHosts(),
+        moonlightEngine = streamLauncher.probeEngine(),
+        clientUniqueIdHex = identity.uniqueIdHex,
+        hosts = vault.listTrustedHosts().map { trusted ->
+            DiscoveredHost(
+                hostId = trusted.hostId,
+                uniqueId = trusted.uniqueId,
+                displayName = trusted.displayName,
+                ipAddress = trusted.ipAddress,
+                port = trusted.httpPort,
+                httpsPort = trusted.httpsPort,
+                source = DiscoverySource.SAVED_VAULT,
+                hostFingerprintSha256 = trusted.serverCertSha256,
+                onlineState = HostOnlineState.UNKNOWN,
+                isPaired = true
+            )
+        },
+        selectedHostId = vault.listTrustedHosts().firstOrNull()?.hostId
+    )
+
+    fun currentSnapshot(): GamingUiSnapshot = synchronized(lock) { state }
+
+    fun refreshEngineProbe(): GamingUiSnapshot = synchronized(lock) {
+        state = state.copy(moonlightEngine = streamLauncher.probeEngine())
+        state
+    }
+
+    fun updateControllers(controllers: List<AndroidControllerInfo>): GamingUiSnapshot = synchronized(lock) {
+        state = state.copy(controllers = controllers)
+        state
+    }
+
+    fun setPhoneVibrationFallback(enabled: Boolean): GamingUiSnapshot = synchronized(lock) {
+        state = state.copy(allowPhoneVibrationFallback = enabled)
+        state
+    }
+
+    fun updateQuality(quality: StreamQualityConfig): GamingUiSnapshot = synchronized(lock) {
+        state = state.copy(quality = quality)
+        state
+    }
+
+    fun selectHost(hostId: String): GamingUiSnapshot = synchronized(lock) {
+        state = state.copy(selectedHostId = hostId)
+        state
+    }
+
+    fun selectApp(appId: String): GamingUiSnapshot = synchronized(lock) {
+        state = state.copy(selectedAppId = appId)
+        state
+    }
+
+    fun setViewOnly(viewOnly: Boolean): GamingUiSnapshot = synchronized(lock) {
+        state = state.copy(permissions = state.permissions.copy(input = !viewOnly))
+        state
+    }
+
+    fun markDiscoveryStarted(): GamingUiSnapshot = synchronized(lock) {
+        stateMachine.apply(SessionEvent.BeginDiscovery)
+        state = state.copy(
+            sessionState = stateMachine.state,
+            scanningLan = true,
+            diagnostic = "Scanning LAN (_nvstream._tcp.) for Sunshine hosts..."
+        )
+        state
+    }
+
+    fun markDiscoveryFinished(diagnostic: String? = null): GamingUiSnapshot = synchronized(lock) {
+        state = state.copy(
+            scanningLan = false,
+            diagnostic = diagnostic ?: state.diagnostic
+        )
+        state
+    }
+
+    fun onNsdHostDiscovered(rawHost: DiscoveredHost): GamingUiSnapshot {
+        synchronized(lock) {
+            state = state.copy(hosts = HostAddressValidator.mergeHostList(state.hosts, rawHost))
+        }
+        return probeAndRefreshHost(rawHost.ipAddress, rawHost.port)
+    }
+
+    fun addManualHostAndProbe(rawIp: String, httpPort: Int = 47989): GamingUiSnapshot {
+        val normalized = when (val validation = HostAddressValidator.validate(rawIp)) {
+            is HostAddressValidation.Invalid -> {
+                return synchronized(lock) {
+                    state = state.copy(diagnostic = validation.reason)
+                    state
+                }
+            }
+            is HostAddressValidation.Valid -> validation.normalizedIp
+        }
+        val placeholder = DiscoveredHost(
+            hostId = "manual-$normalized",
+            displayName = "Host ($normalized)",
+            ipAddress = normalized,
+            port = httpPort,
+            source = DiscoverySource.MANUAL_IP,
+            hostFingerprintSha256 = "unverified-until-probe",
+            onlineState = HostOnlineState.PROBING
+        )
+        synchronized(lock) {
+            state = state.copy(
+                hosts = HostAddressValidator.mergeHostList(state.hosts, placeholder),
+                selectedHostId = placeholder.hostId,
+                diagnostic = "Probing Sunshine /serverinfo at $normalized:$httpPort..."
+            )
+        }
+        return probeAndRefreshHost(normalized, httpPort)
+    }
+
+    fun probeAndRefreshHost(ip: String, httpPort: Int = 47989): GamingUiSnapshot {
+        val saved = vault.findByIp(ip)
+        return when (val probe = protocol.probeHost(ip, httpPort, identity.uniqueIdHex)) {
+            is HostProbeOutcome.Unreachable -> synchronized(lock) {
+                val offline = DiscoveredHost(
+                    hostId = saved?.hostId ?: "host-$ip",
+                    uniqueId = saved?.uniqueId.orEmpty(),
+                    displayName = saved?.displayName ?: "Host ($ip)",
+                    ipAddress = ip,
+                    port = httpPort,
+                    httpsPort = saved?.httpsPort ?: 47984,
+                    source = if (saved != null) DiscoverySource.SAVED_VAULT else DiscoverySource.MANUAL_IP,
+                    hostFingerprintSha256 = saved?.serverCertSha256 ?: "unverified-until-pair",
+                    onlineState = HostOnlineState.OFFLINE,
+                    isPaired = saved != null,
+                    diagnostic = probe.reason
+                )
+                state = state.copy(
+                    hosts = HostAddressValidator.mergeHostList(state.hosts, offline),
+                    diagnostic = "Host offline / unreachable at $ip:$httpPort — ${probe.reason}"
+                )
+                state
+            }
+            is HostProbeOutcome.Reachable -> {
+                val info = probe.info
+                val pairedInVault = vault.getTrustedHost(info.uniqueId)
+                val updated = DiscoveredHost(
+                    hostId = info.uniqueId,
+                    uniqueId = info.uniqueId,
+                    displayName = info.hostname,
+                    ipAddress = ip,
+                    port = httpPort,
+                    httpsPort = info.httpsPort,
+                    source = if (pairedInVault != null) DiscoverySource.SAVED_VAULT else DiscoverySource.MANUAL_IP,
+                    hostFingerprintSha256 = pairedInVault?.serverCertSha256 ?: "unverified-until-pair",
+                    onlineState = HostOnlineState.ONLINE,
+                    lastLatencyMs = probe.rttMs,
+                    isPaired = pairedInVault != null && info.paired,
+                    serverState = info.state,
+                    currentGameId = info.currentGameId
+                )
+                synchronized(lock) {
+                    state = state.copy(
+                        hosts = HostAddressValidator.mergeHostList(state.hosts, updated),
+                        selectedHostId = updated.hostId,
+                        lastMeasuredRttMs = probe.rttMs,
+                        liveHostState = info.state,
+                        liveCurrentGameId = info.currentGameId,
+                        diagnostic = "Online: ${info.hostname} (${probe.rttMs} ms) — ${if (updated.isPaired) "Paired" else "Pair required"}"
+                    )
+                    state
+                }
+            }
+        }
+    }
+
+    /**
+     * Generates a 4-digit pairing PIN (unless an explicit test PIN is passed) and runs the real
+     * 5-step GameStream pairing handshake, saving pinned credentials into `PersistentKeystoreVault`.
+     */
+    fun pairHost(
+        host: DiscoveredHost,
+        explicitPin4: String? = null,
+        onProgress: (GamingUiSnapshot) -> Unit = {}
+    ): GamingUiSnapshot {
+        val pin = explicitPin4 ?: SunshineCrypto.generateRandomPin4()
+        val existing = vault.getTrustedHost(host.uniqueId) ?: vault.findByIp(host.ipAddress)
+
+        synchronized(lock) {
+            stateMachine.apply(SessionEvent.BeginPairing)
+            state = state.copy(
+                sessionState = stateMachine.state,
+                pairingInProgress = true,
+                activePinChallenge = pin,
+                diagnostic = "Enter PIN $pin in Sunshine Web UI (https://localhost:47990/pin) to authorize ${host.displayName}."
+            )
+            onProgress(state)
+        }
+
+        val outcome = protocol.pairWithHost(
+            ip = host.ipAddress,
+            httpPort = host.port,
+            identity = identity,
+            pin4 = pin,
+            existingPinnedSha256 = existing?.serverCertSha256,
+            onPhaseDiagnostic = { msg ->
+                synchronized(lock) {
+                    state = state.copy(diagnostic = msg)
+                    onProgress(state)
+                }
+            }
+        )
+
+        return when (outcome) {
+            is GameStreamPairOutcome.Paired -> {
+                vault.saveTrustedHost(outcome.record)
+                synchronized(lock) {
+                    stateMachine.apply(SessionEvent.HostConnected)
+                    stateMachine.apply(SessionEvent.BeginAuthentication)
+                    stateMachine.apply(SessionEvent.AuthenticatedReady)
+                    val refreshedHost = host.copy(
+                        hostId = outcome.record.hostId,
+                        uniqueId = outcome.record.uniqueId,
+                        displayName = outcome.record.displayName,
+                        httpsPort = outcome.record.httpsPort,
+                        hostFingerprintSha256 = outcome.record.serverCertSha256,
+                        onlineState = HostOnlineState.ONLINE,
+                        isPaired = true
+                    )
+                    state = state.copy(
+                        sessionState = stateMachine.state,
+                        pairingInProgress = false,
+                        activePinChallenge = null,
+                        hosts = HostAddressValidator.mergeHostList(state.hosts, refreshedHost),
+                        selectedHostId = refreshedHost.hostId,
+                        trustedHosts = vault.listTrustedHosts(),
+                        diagnostic = "Paired & certificate-pinned with ${outcome.record.displayName}."
+                    )
+                }
+                connectAndSyncTrustedHost(outcome.record.hostId)
+            }
+
+            is GameStreamPairOutcome.HostIdentityMismatch -> failPairing(
+                "SECURITY BLOCK: Host certificate fingerprint changed! Expected ${outcome.expectedSha256.take(16)}..., got ${outcome.actualSha256.take(16)}..."
+            )
+            is GameStreamPairOutcome.SignatureMitmDetected -> failPairing("SECURITY BLOCK: ${outcome.reason}")
+            is GameStreamPairOutcome.PinRejected -> failPairing("Pairing rejected: ${outcome.reason}")
+            GameStreamPairOutcome.PairingInProgressOnHost -> failPairing("Another pairing session is already in progress on the host.")
+            is GameStreamPairOutcome.NetworkError -> failPairing("Pairing failed: ${outcome.reason}")
+        }
+    }
+
+    private fun failPairing(reason: String): GamingUiSnapshot = synchronized(lock) {
+        stateMachine.apply(SessionEvent.Fail(reason))
+        state = state.copy(
+            sessionState = stateMachine.state,
+            pairingInProgress = false,
+            activePinChallenge = null,
+            diagnostic = reason
+        )
+        state
+    }
+
+    fun connectAndSyncTrustedHost(hostId: String): GamingUiSnapshot {
+        val record = vault.getTrustedHost(hostId) ?: vault.findByIp(hostId)
+            ?: return synchronized(lock) {
+                state = state.copy(diagnostic = "No stored trusted credential for '$hostId'. Pair first.")
+                state
+            }
+
+        return when (val sync = protocol.syncTrustedHost(record, identity)) {
+            is HostControlOutcome.Failed -> synchronized(lock) {
+                if (sync.isAuthOrCertFailure) {
+                    stateMachine.apply(SessionEvent.Fail(sync.reason))
+                } else {
+                    stateMachine.apply(SessionEvent.ConnectionInterrupted(sync.reason))
+                }
+                state = state.copy(
+                    sessionState = stateMachine.state,
+                    diagnostic = sync.reason
+                )
+                state
+            }
+            is HostControlOutcome.Synced -> synchronized(lock) {
+                if (stateMachine.state == ClientSessionState.RECONNECTING) {
+                    val restoredMode = if (sync.serverInfo.isStreamingActive) EngineMode.GAMING else null
+                    stateMachine.apply(SessionEvent.ReconnectSucceeded(restoredMode))
+                } else if (stateMachine.state != ClientSessionState.READY &&
+                    stateMachine.state != ClientSessionState.GAMING_ACTIVE &&
+                    stateMachine.state != ClientSessionState.STARTING_GAMING
+                ) {
+                    stateMachine.apply(SessionEvent.HostConnected)
+                    stateMachine.apply(SessionEvent.BeginAuthentication)
+                    stateMachine.apply(SessionEvent.AuthenticatedReady)
+                }
+
+                if (sync.serverInfo.isStreamingActive && stateMachine.state == ClientSessionState.STARTING_GAMING) {
+                    stateMachine.apply(SessionEvent.ModeStreamStarted(EngineMode.GAMING))
+                } else if (!sync.serverInfo.isStreamingActive && stateMachine.state == ClientSessionState.GAMING_ACTIVE) {
+                    stateMachine.apply(SessionEvent.RequestStopMode)
+                    stateMachine.apply(SessionEvent.ModeStopped)
+                }
+
+                vault.saveTrustedHost(record.copy(lastSeenEpochSecs = System.currentTimeMillis() / 1000L))
+                val updatedHost = DiscoveredHost(
+                    hostId = record.hostId,
+                    uniqueId = record.uniqueId,
+                    displayName = sync.serverInfo.hostname,
+                    ipAddress = record.ipAddress,
+                    port = record.httpPort,
+                    httpsPort = record.httpsPort,
+                    source = DiscoverySource.SAVED_VAULT,
+                    hostFingerprintSha256 = record.serverCertSha256,
+                    onlineState = HostOnlineState.ONLINE,
+                    lastLatencyMs = sync.rttMs,
+                    isPaired = true,
+                    serverState = sync.serverInfo.state,
+                    currentGameId = sync.serverInfo.currentGameId
+                )
+                val nextSelectedApp = if (sync.apps.any { it.id == state.selectedAppId }) {
+                    state.selectedAppId
+                } else {
+                    sync.apps.firstOrNull()?.id
+                }
+                state = state.copy(
+                    sessionState = stateMachine.state,
+                    hosts = HostAddressValidator.mergeHostList(state.hosts, updatedHost),
+                    selectedHostId = record.hostId,
+                    trustedHosts = vault.listTrustedHosts(),
+                    apps = sync.apps,
+                    selectedAppId = nextSelectedApp,
+                    lastMeasuredRttMs = sync.rttMs,
+                    liveHostState = sync.serverInfo.state,
+                    liveCurrentGameId = sync.serverInfo.currentGameId,
+                    diagnostic = "Authenticated TLS session ready (${sync.rttMs} ms, ${sync.apps.size} host apps)."
+                )
+                state
+            }
+        }
+    }
+
+    fun requestMode(mode: EngineMode): GamingUiSnapshot {
+        if (mode == EngineMode.DESKTOP) {
+            return synchronized(lock) {
+                state = state.copy(
+                    diagnostic = "Desktop Mode live launch stays gated (CONDITIONAL_NOT_IMPLEMENTED) pending host HDR/WebRTC audio completion."
+                )
+                state
+            }
+        }
+
+        val current = synchronized(lock) { state }
+        val hostId = current.selectedHostId
+            ?: return synchronized(lock) {
+                state = state.copy(diagnostic = "Select and pair a host before starting Gaming Mode.")
+                state
+            }
+        val trusted = vault.getTrustedHost(hostId)
+            ?: return synchronized(lock) {
+                state = state.copy(diagnostic = "Selected host is not paired yet.")
+                state
+            }
+        val app = current.apps.firstOrNull { it.id == current.selectedAppId } ?: current.apps.firstOrNull()
+            ?: SunshineAppEntry(id = "0", title = "Desktop / Sunshine Default", isHdrSupported = false)
+
+        if (current.sessionState != ClientSessionState.READY) {
+            return synchronized(lock) {
+                state = state.copy(diagnostic = "Host session must be READY before launching Gaming (current: ${current.sessionState}).")
+                state
+            }
+        }
+
+        synchronized(lock) {
+            stateMachine.apply(SessionEvent.RequestStartMode(EngineMode.GAMING))
+            state = state.copy(
+                sessionState = stateMachine.state,
+                diagnostic = "Dispatching native Moonlight handoff for '${app.title}'; awaiting host stream confirmation..."
+            )
+        }
+
+        return when (val launch = streamLauncher.launchGameStream(trusted, app)) {
+            is StreamLaunchResult.EngineMissing -> synchronized(lock) {
+                stateMachine.apply(SessionEvent.ExplicitCancel)
+                state = state.copy(
+                    sessionState = stateMachine.state,
+                    activeStreamPackage = null,
+                    diagnostic = launch.reason
+                )
+                state
+            }
+            is StreamLaunchResult.LaunchError -> synchronized(lock) {
+                stateMachine.apply(SessionEvent.Fail(launch.reason))
+                state = state.copy(
+                    sessionState = stateMachine.state,
+                    activeStreamPackage = null,
+                    diagnostic = launch.reason
+                )
+                state
+            }
+            is StreamLaunchResult.HandoffDispatched -> {
+                synchronized(lock) {
+                    state = state.copy(
+                        activeStreamPackage = launch.targetPackage,
+                        diagnostic = "Native Moonlight (${launch.targetPackage}) launched; polling host /serverinfo for live active stream..."
+                    )
+                }
+                pollHostStreamActivation(trusted.hostId)
+            }
+        }
+    }
+
+    /**
+     * Queries live host `/serverinfo` over TLS. Never sets `GAMING_ACTIVE` unless host confirms stream active.
+     */
+    fun pollHostStreamActivation(hostId: String): GamingUiSnapshot {
+        val synced = connectAndSyncTrustedHost(hostId)
+        synchronized(lock) {
+            if (stateMachine.state == ClientSessionState.STARTING_GAMING && !synced.liveHostState.endsWith("_BUSY", ignoreCase = true) && synced.liveCurrentGameId == 0) {
+                state = state.copy(
+                    diagnostic = "Moonlight opened; waiting for host RTSP confirmation (host state=${synced.liveHostState.ifBlank { "FREE" }})."
+                )
+            }
+            return state
+        }
+    }
+
+    fun stopGamingStream(): GamingUiSnapshot {
+        val host = synchronized(lock) { state.selectedHostId }?.let { vault.getTrustedHost(it) }
+        synchronized(lock) {
+            stateMachine.apply(SessionEvent.RequestStopMode)
+            state = state.copy(
+                sessionState = stateMachine.state,
+                diagnostic = "Sending /cancel to host and clearing active inputs..."
+            )
+        }
+        val cancelResult = if (host != null) protocol.cancelActiveStream(host, identity) else Result.success(Unit)
+        return synchronized(lock) {
+            stateMachine.apply(SessionEvent.ModeStopped)
+            state = state.copy(
+                sessionState = stateMachine.state,
+                activeStreamPackage = null,
+                liveCurrentGameId = 0,
+                liveHostState = "SUNSHINE_SERVER_FREE",
+                diagnostic = if (cancelResult.isSuccess) {
+                    "Streaming stopped cleanly on host."
+                } else {
+                    "Local session stopped; host /cancel warning: ${cancelResult.exceptionOrNull()?.message}"
+                }
+            )
+            state
+        }
+    }
+
+    fun unpairAndRevoke(hostId: String): GamingUiSnapshot {
+        val existing = vault.getTrustedHost(hostId)
+        if (existing != null) {
+            protocol.unpairFromHost(existing, identity)
+        }
+        vault.revokeAndRemoveHost(hostId)
+        return synchronized(lock) {
+            stateMachine.apply(SessionEvent.Disconnect)
+            state = state.copy(
+                sessionState = stateMachine.state,
+                trustedHosts = vault.listTrustedHosts(),
+                apps = emptyList(),
+                selectedAppId = null,
+                activeStreamPackage = null,
+                hosts = state.hosts.map {
+                    if (it.hostId == hostId || it.uniqueId == hostId) {
+                        it.copy(isPaired = false, hostFingerprintSha256 = "unverified-until-pair", source = DiscoverySource.MANUAL_IP)
+                    } else it
+                },
+                diagnostic = "Revoked host pairing & deleted encrypted local credential."
+            )
+            state
+        }
+    }
+
+    fun disconnectSession(reason: String = "Disconnected cleanly and released inputs."): GamingUiSnapshot = synchronized(lock) {
+        stateMachine.apply(SessionEvent.Disconnect)
+        state = state.copy(
+            sessionState = stateMachine.state,
+            activePinChallenge = null,
+            pairingInProgress = false,
+            activeStreamPackage = null,
+            diagnostic = reason
+        )
+        state
+    }
+
+    fun onAppBackgrounded(): GamingUiSnapshot = synchronized(lock) {
+        if (stateMachine.state == ClientSessionState.GAMING_ACTIVE) {
+            stateMachine.apply(SessionEvent.ConnectionInterrupted("Android client moved to background"))
+        }
+        state = state.copy(
+            sessionState = stateMachine.state,
+            diagnostic = if (stateMachine.state == ClientSessionState.RECONNECTING) {
+                "Backgrounded during stream; inputs zeroed. Resyncing with host on resume."
+            } else {
+                state.diagnostic
+            }
+        )
+        state
+    }
+
+    fun onAppResumed(): GamingUiSnapshot {
+        val current = refreshEngineProbe()
+        val hostId = current.selectedHostId ?: return current
+        if (current.sessionState == ClientSessionState.RECONNECTING || current.sessionState == ClientSessionState.STARTING_GAMING) {
+            return connectAndSyncTrustedHost(hostId)
+        }
+        return current
+    }
+}
