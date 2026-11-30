@@ -12,10 +12,12 @@ use crate::process::{
 use std::fs;
 use std::net::{SocketAddr, TcpStream};
 use std::path::{Path, PathBuf};
+#[cfg(windows)]
 use std::process::Command;
 use std::time::Duration;
 
 const SUNSHINE_TCP_PORTS: &[u16] = &[47984, 47989, 47990, 48010];
+#[cfg(windows)]
 const SUNSHINE_UDP_PORTS: &[u16] = &[47998, 47999, 48000];
 
 /// Outcome of starting an engine via an adapter.

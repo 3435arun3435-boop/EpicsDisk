@@ -13,6 +13,7 @@
 use crate::error::{ErrorCode, HostError};
 use crate::model::CapabilityStatus;
 use serde::{Deserialize, Serialize};
+#[cfg(windows)]
 use std::process::Command;
 
 /// Supported or planned virtual gamepad backend implementations.

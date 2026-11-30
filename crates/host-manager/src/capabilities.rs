@@ -10,6 +10,7 @@ use crate::model::{
 };
 use std::collections::BTreeMap;
 use std::path::Path;
+#[cfg(windows)]
 use std::process::Command;
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};

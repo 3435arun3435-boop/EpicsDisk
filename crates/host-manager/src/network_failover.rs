@@ -2,6 +2,7 @@
 //! Explicitly accounts for external Moonlight Android client reconnection boundaries.
 
 use serde::{Deserialize, Serialize};
+#[cfg(windows)]
 use std::process::Command;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -531,6 +532,7 @@ pub fn detect_vpn_provider(adapter_name: &str, desc: &str, ip: &str) -> Option<S
     None
 }
 
+#[cfg(windows)]
 fn is_rfc1918(ip: &str) -> bool {
     ip.starts_with("10.")
         || ip.starts_with("192.168.")
@@ -542,6 +544,7 @@ fn is_rfc1918(ip: &str) -> bool {
                 .is_some_and(|n| (16..=31).contains(&n)))
 }
 
+#[cfg(windows)]
 fn parse_link_mbps(s: &str) -> Option<f32> {
     let mut parts = s.split_whitespace();
     let val = parts.next()?.parse::<f32>().ok()?;
@@ -555,6 +558,7 @@ fn parse_link_mbps(s: &str) -> Option<f32> {
     }
 }
 
+#[cfg(windows)]
 fn probe_tcp_host_port(ip: &str, port: u16) -> bool {
     let Ok(addr) = format!("{ip}:{port}").parse::<std::net::SocketAddr>() else {
         return false;
