@@ -133,7 +133,14 @@ class AndroidGamingCoordinator(
     }
 
     fun markDiscoveryFinished(diagnostic: String? = null): GamingUiSnapshot = synchronized(lock) {
+        // Restore READY state if discovery stranded us in DISCOVERING while already authenticated.
+        if (stateMachine.state == dev.nexadesk.client.model.ClientSessionState.DISCOVERING &&
+            state.trustedHosts.isNotEmpty()
+        ) {
+            stateMachine.apply(SessionEvent.AuthenticatedReady)
+        }
         state = state.copy(
+            sessionState = stateMachine.state,
             scanningLan = false,
             diagnostic = diagnostic ?: state.diagnostic
         )

@@ -27,7 +27,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
-    private val ioExecutor: ExecutorService = Executors.newSingleThreadExecutor()
+    private val ioExecutor: ExecutorService = Executors.newFixedThreadPool(3)
     private val mainHandler = Handler(Looper.getMainLooper())
 
     private lateinit var coordinator: AndroidGamingCoordinator
@@ -50,8 +50,13 @@ class MainActivity : ComponentActivity() {
 
     private fun runBackground(work: () -> GamingUiSnapshot) {
         ioExecutor.execute {
-            val next = work()
-            publishOnMain(next)
+            try {
+                val next = work()
+                publishOnMain(next)
+            } catch (e: Exception) {
+                val cur = coordinator.currentSnapshot()
+                publishOnMain(cur.copy(diagnostic = "Background error: ${e.message ?: e.javaClass.simpleName}"))
+            }
         }
     }
 
@@ -169,6 +174,15 @@ class MainActivity : ComponentActivity() {
                     },
                     onPollStreamStatus = { hostId ->
                         runBackground { coordinator.pollHostStreamActivation(hostId) }
+                    },
+                    onStartNexaDesk = {
+                        // Desktop Mode: request DESKTOP engine mode (gate lifted in coordinator when ready)
+                        runBackground { coordinator.requestMode(dev.nexadesk.client.model.EngineMode.DESKTOP) }
+                    },
+                    onStopNexaDesk = {
+                        touchController.releaseAllHeldInputs()
+                        controllerBridge.releaseAllControllersZero()
+                        runBackground { coordinator.stopGamingStream() }
                     },
                     onStopMode = {
                         touchController.releaseAllHeldInputs()

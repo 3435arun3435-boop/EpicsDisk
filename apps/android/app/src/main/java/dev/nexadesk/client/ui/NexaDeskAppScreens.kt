@@ -78,6 +78,8 @@ fun NexaDeskClientApp(
     onSelectApp: (String) -> Unit,
     onRequestMode: (EngineMode) -> Unit,
     onPollStreamStatus: (String) -> Unit,
+    onStartNexaDesk: () -> Unit,
+    onStopNexaDesk: () -> Unit,
     onStopMode: () -> Unit,
     onToggleViewOnly: (Boolean) -> Unit,
     onDisconnectHost: () -> Unit,
@@ -310,13 +312,69 @@ fun NexaDeskClientApp(
                 }
 
                 ClientTab.DESKTOP -> {
+                    // ── NexaDesk Start / Stop control ──────────────────────────────────
+                    val isDesktopRunning = snapshot.sessionState == ClientSessionState.DESKTOP_ACTIVE
+                    val isDesktopStarting = snapshot.sessionState == ClientSessionState.STARTING_DESKTOP
+                    val canStart = snapshot.sessionState == ClientSessionState.READY
+                    val canStop  = isDesktopRunning || isDesktopStarting
+
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(
+                            containerColor = when {
+                                isDesktopRunning  -> MaterialTheme.colorScheme.primaryContainer
+                                isDesktopStarting -> MaterialTheme.colorScheme.secondaryContainer
+                                else              -> MaterialTheme.colorScheme.surface
+                            }
+                        )
+                    ) {
+                        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(
+                                "NexaDesk Desktop Session",
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                when {
+                                    isDesktopRunning  -> "● NexaDesk is RUNNING — Desktop session active."
+                                    isDesktopStarting -> "◎ NexaDesk is STARTING — waiting for host confirmation..."
+                                    canStart          -> "NexaDesk is ready to start. Tap the button below."
+                                    else              -> "Connect and pair a host first (Hosts tab), then start NexaDesk."
+                                },
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Button(
+                                    enabled = canStart,
+                                    onClick = onStartNexaDesk,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("▶  Start NexaDesk", fontWeight = FontWeight.SemiBold)
+                                }
+                                OutlinedButton(
+                                    enabled = canStop,
+                                    onClick = onStopNexaDesk,
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("■  Stop NexaDesk", fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                            if (!snapshot.diagnostic.isBlank()) {
+                                Text(
+                                    snapshot.diagnostic,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                    // ── Desktop touchpad controls ──────────────────────────────────────
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Desktop Mode Touch & Trackpad", style = MaterialTheme.typography.titleMedium)
-                            Text(
-                                "Note: Windows Desktop live launch stays disabled (CONDITIONAL_NOT_IMPLEMENTED) until host HDR tone-mapping and WebRTC audio ship.",
-                                style = MaterialTheme.typography.bodySmall
-                            )
+                            Text("Touch & Trackpad Controls", style = MaterialTheme.typography.titleMedium)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 FilterChip(
                                     selected = pointerMode == PointerInputMode.RELATIVE_TRACKPAD,

@@ -80,7 +80,8 @@ class SessionStateMachine {
                         ClientSessionState.DISCONNECTED,
                         ClientSessionState.DISCOVERING,
                         ClientSessionState.PAIRING,
-                        ClientSessionState.RECONNECTING
+                        ClientSessionState.RECONNECTING,
+                        ClientSessionState.ERROR          // allow recovery from ERROR
                     )
                 ) {
                     return Result.failure(IllegalStateException("Unexpected connect from $state"))
