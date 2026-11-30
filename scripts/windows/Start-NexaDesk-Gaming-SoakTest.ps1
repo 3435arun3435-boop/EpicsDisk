@@ -108,8 +108,8 @@ public static class NexaDeskNativePerf {
 if (-not $SunshineLogPath) {
     try {
         $sunInfo = Find-NexaDeskSunshine
-        if ($sunInfo.Found -and $sunInfo.ExecutablePath) {
-            $cfgDir = Join-Path (Split-Path -Parent $sunInfo.ExecutablePath) 'config'
+        if ($sunInfo.Found -and $sunInfo.Path) {
+            $cfgDir = Join-Path (Split-Path -Parent $sunInfo.Path) 'config'
             foreach ($cand in @('sunshine.log', 'sunshine.log.1')) {
                 $p = Join-Path $cfgDir $cand
                 if ((Test-Path $p -PathType Leaf) -and ((Get-Item $p).Length -gt 0)) {
@@ -121,19 +121,22 @@ if (-not $SunshineLogPath) {
     } catch { }
 }
 
-# Discover LAN client IP only from explicit parameter or live ADB Wi-Fi device (NEVER fabricate 127.0.0.1!)
+# Discover LAN client IP only from explicit parameter or connected ADB device (NEVER hang on detached USB, NEVER fabricate 127.0.0.1!)
 $clientIpSource = if ($ClientIp) { 'explicit' } else { 'none' }
 if (-not $ClientIp) {
     try {
-        $adbExe = Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe'
-        if (-not (Test-Path $adbExe)) { $adbExe = 'D:\Android\Sdk\platform-tools\adb.exe' }
+        $adbExe = if ($env:ANDROID_HOME) { Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe' } else { '' }
+        if (-not $adbExe -or -not (Test-Path $adbExe)) { $adbExe = 'D:\Android\Sdk\platform-tools\adb.exe' }
         if (Test-Path $adbExe -PathType Leaf) {
-            $wlanLine = & $adbExe shell "ip addr show wlan0 2>/dev/null | grep 'inet '" 2>$null | Select-Object -First 1
-            if ($wlanLine -and $wlanLine -match 'inet\s+(\d+\.\d+\.\d+\.\d+)/') {
-                $candIp = $Matches[1]
-                if ($candIp -ne '127.0.0.1' -and (Test-PrivateIPv4 -Ip $candIp)) {
-                    $ClientIp = $candIp
-                    $clientIpSource = 'adb-wlan0-autodiscovered'
+            $adbAttached = @(& $adbExe devices 2>$null | Where-Object { $_ -match '^\S+\s+device$' })
+            if ($adbAttached.Count -ge 1) {
+                $wlanLine = & $adbExe shell "ip addr show wlan0 2>/dev/null | grep 'inet '" 2>$null | Select-Object -First 1
+                if ($wlanLine -and $wlanLine -match 'inet\s+(\d+\.\d+\.\d+\.\d+)/') {
+                    $candIp = $Matches[1]
+                    if ($candIp -ne '127.0.0.1' -and (Test-PrivateIPv4 -Ip $candIp)) {
+                        $ClientIp = $candIp
+                        $clientIpSource = 'adb-wlan0-autodiscovered'
+                    }
                 }
             }
         }
@@ -328,7 +331,8 @@ try {
         }
 
         # 7. Read-only tail of Sunshine log anomalies & Event 4125 Auto-HDR transitions
-        $nvTimeoutDelta = 0; $wsa10055Delta = 0; $activeSess = 1; $hdr4125Delta = 0
+        $nvTimeoutDelta = 0; $wsa10055Delta = 0; $activeSess = if ($sunUdpActive) { 1 } else { 0 }; $hdr4125Delta = 0
+        if ($sunUdpActive -and $maxObservedSessions -lt 1) { $maxObservedSessions = 1 }
         if ($SunshineLogPath -and (Test-Path $SunshineLogPath -PathType Leaf)) {
             try {
                 $len = (Get-Item $SunshineLogPath).Length
