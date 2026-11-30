@@ -77,7 +77,7 @@ Collect `%LOCALAPPDATA%\NexaDesk\soak-reports\<timestamp>\summary.json`, `sample
 
 | Test ID | Date/Time & Environment | Commit | Duration | Evidence Files | Diagnostics Summary | Actual Observed Result | Status | Remaining Issue / Notes |
 |---|---|---|---|---|---|---|---|---|
-| **G-1** | *Pending (`Win11 GTX1650 + Sunshine PID 11860 + Moto G34 5G`)* | `ae12eb4`+ | `5 min` | `samples.csv`, `summary.json`, `stutter_events.json`, `incident_markers.jsonl` | Pending physical run | Not yet executed | **`PENDING OWNER ACTION`** | Next sequential validation step |
+| **G-1** | `2026-11-30 14:02 IST` *(Preflight audit: Win11 GTX1650 + Sunshine PID 11860; Moto G34 ADB connected)* | `bc8fdbb` | `0s` *(no G-1 run executed)* | None created after `13:55 IST` *(newest on disk: `20261130-131341` pre-fix 1.5s sample; `sunshine.log` last line `13:23:35`)* | No `summary.json`, `samples.csv (>=300s)`, `stutter_events.json`, or Moonlight overlay notes submitted | Submitted review checked disk; G-1 physical gameplay test has **not yet run** | **`INCONCLUSIVE`** | Must execute >=300s single-client `tlou-i` test and capture `<timestamp>\` folder before G-2 |
 | **G-2** | *Pending* | — | `20 min` | — | Pending G-1 completion | Not yet executed | **`PENDING OWNER ACTION`** | Blocked on G-1 |
 | **G-3** | *Pending* | — | `30 min` | — | Pending G-2 completion | Not yet executed | **`PENDING OWNER ACTION`** | Blocked on G-2 |
 | **G-4** | *Pending* | — | `30 min` | — | Pending G-3 completion | Not yet executed | **`PENDING OWNER ACTION`** | Blocked on G-3 |
