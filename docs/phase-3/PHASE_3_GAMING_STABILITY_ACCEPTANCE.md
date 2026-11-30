@@ -8,16 +8,18 @@
 
 ---
 
-## 1. Pre-Test Environment Snapshot (Observed Live `2026-11-30 13:12 IST`)
+## 1. Pre-Test Environment Snapshot (Verified Live `2026-11-30 13:51 IST`)
 
-| Signal | Live Observation | Pre-Test Owner Action Needed |
+| Signal | Live Observation | Pre-Test Owner Notes |
 |---|---|---|
-| **Sunshine Gaming Engine** | **Not running** (`0` active instances) | Start once via **NexaDesk Gaming Launcher** (`1920x1080 @ 60fps`, `Balanced` `6 Mbps` target) before Stage 1 |
-| **Wi-Fi Adapter (`Wi-Fi`)** | `Realtek RTL8188ETV`, `10.227.248.12/24`, `2.4 GHz` Ch `1`, `72.2 Mbps`, Signal `100%` | Prefer `5 GHz` Wi-Fi or USB/Ethernet if possible; otherwise keep Moonlight bitrate at **`6–8 Mbps`** |
-| **Windows Network Profile** | **`Public`** (`Jio fiber 5G 186`) | **Switch Wi-Fi profile to `Private`** in Windows Settings before streaming |
-| **Auto HDR Host State** | Global `AutoHDREnable = 1`, `tlou-i.exe AutoHDREnable = 2097`, Monitor `LEN68F2 AdvancedColorEnabled = 1` | Keep baseline untouched for **Test A / B**, or run explicit controlled **Auto HDR OFF** comparison **only if** `NvEnc encode wait timeout` coincides with `Display 4125` |
+| **Sunshine Gaming Engine** | **Running (`PID 11860`, started `13:21:00`)** via PowerShell Launcher (`0` `tlou-i` process; `0` active soak PIDs) | Ready for G-1 without restarting Sunshine (`virtual_sink = CABLE Input`, `origin_web_ui_allowed = pc`) |
+| **GPU / VRAM Baseline (Idle)** | `NVIDIA GeForce GTX 1650`, `51.30°C`, **`13%` GPU**, **`646 / 4096 MB` VRAM** (`nvidia-smi` instantaneous sample) | Monitor live load under `tlou-i` during G-1 (`92%` peak earlier was point-in-time under active workload) |
+| **Wi-Fi Adapter (`Wi-Fi`)** | `Realtek RTL8188ETV`, `10.227.248.12/24`, `802.11n` `2.4 GHz` Ch `1`, `72.2 Mbps`, Signal `100%` | Prefer `5 GHz` Wi-Fi or USB/Ethernet if possible; otherwise keep Moonlight bitrate conservative (`6–8 Mbps`, `Audio FX = ON`) |
+| **Windows Network Profile & Firewall** | **`Public`** (`Jio fiber 5G 186`); both `NexaDesk Phase2 Sunshine Private` (`Private`) and auto-created `Sunshine` (`Public`) Inbound Allow rules enabled | `Public` is NOT blocking local Sunshine today, though `Private` is safer; do not change automatically mid-validation unless testing controlled remediation |
+| **Android ADB Device** | `ZA222JHFMZ` (`moto g34 5G`, `device` attached) | `Start-NexaDesk-Gaming-SoakTest.ps1` will auto-discover `wlan0` IP via ADB (`-ClientIp` optional fallback) |
+| **Auto HDR Host State** | Global `AutoHDREnable = 1`, `tlou-i.exe AutoHDREnable = 2097`, Monitor `LEN68F2 AdvancedColorEnabled = 1`, `Display 4125` at `13:23:11` | Keep unmodified for G-1 baseline; compare Auto HDR OFF explicitly only if `NvEnc encode wait timeout` coincides with `Display 4125` |
+| **ViGEmBus Driver State** | `ViGEmBus.sys` installed (`System`), PnP `ROOT\SYSTEM\0001 OK`, Service `RUNNING`, NexaDesk `DetectedTestOnly` (`VIIPER = NOT INSTALLED`) | Zero new drivers installed in Phase 3; legacy Phase 2 test driver preserved untouched |
 | **Concurrent Clients Guard** | Prior `17e2575` incident had `max_concurrent_sessions = 2` | **Connect ONLY 1 Moonlight client (`moto g34 5G`)**; disconnect any secondary device |
-| **Soak Collector Fix** | Fixed PS 5.1 `@($stutters)` JSON bug (`($stutters.ToArray())`); `23/23` launcher tests PASS | Ready to capture `1-second` telemetry (`samples.csv`) with zero silent write failures |
 
 ---
 
@@ -68,3 +70,19 @@ Collect `%LOCALAPPDATA%\NexaDesk\soak-reports\<timestamp>\summary.json`, `sample
 - **`PASS`:** All criteria met across **G-1 -> G-2 -> G-3 -> G-4** with synchronized `samples.csv`, `collectionGapCount = 0`, `active_sessions <= 1`, zero `WSAENOBUFS 10055` bursts, zero NVENC encode timeouts, and smooth perceptual gameplay reported by owner.
 - **`FAIL`:** Reproducible stutter during single-client play accompanied by `nvencEncodeTimeoutsDelta > 0`, `wsasendEnobufsDelta > 0`, network packet loss spikes, or owner-marked stutters -> capture report bundle for next root-cause patch before closing bug.
 - **`INCONCLUSIVE`:** Missing soak logs, accidental multi-client connection (`active_sessions > 1`), `collectionGapCount > 0`, or insufficient test duration.
+
+---
+
+## 5. Master Evidence Record (Append-Only — Updated After Each Real User Run)
+
+| Test ID | Date/Time & Environment | Commit | Duration | Evidence Files | Diagnostics Summary | Actual Observed Result | Status | Remaining Issue / Notes |
+|---|---|---|---|---|---|---|---|---|
+| **G-1** | *Pending (`Win11 GTX1650 + Sunshine PID 11860 + Moto G34 5G`)* | `ae12eb4`+ | `5 min` | `samples.csv`, `summary.json`, `stutter_events.json`, `incident_markers.jsonl` | Pending physical run | Not yet executed | **`PENDING OWNER ACTION`** | Next sequential validation step |
+| **G-2** | *Pending* | — | `20 min` | — | Pending G-1 completion | Not yet executed | **`PENDING OWNER ACTION`** | Blocked on G-1 |
+| **G-3** | *Pending* | — | `30 min` | — | Pending G-2 completion | Not yet executed | **`PENDING OWNER ACTION`** | Blocked on G-2 |
+| **G-4** | *Pending* | — | `30 min` | — | Pending G-3 completion | Not yet executed | **`PENDING OWNER ACTION`** | Blocked on G-3 |
+| **D-1** | *Pending (`HDR monitor toggle`)* | `ae12eb4`+ | Manual | WebRTC stats / screenshots | Reference unit tests only (`desktop_pipeline_tests`) | Not yet executed live | **`PENDING OWNER ACTION`** | Requires HDR display check |
+| **D-2** | *Pending (`Desktop browser audio`)* | `ae12eb4`+ | Manual | Audio state / recording | State machine unit-tested (`desktop_audio.rs`) | Not yet executed live | **`PENDING OWNER ACTION`** | Upstream `<video muted>` browser track unimplemented |
+| **D-3** | *Pending (`Android Chrome touch`)* | `ae12eb4`+ | Manual | Touch gesture / stuck-key notes | Unit-tested (`desktopInputController.test.ts`) | Not yet executed live | **`PENDING OWNER ACTION`** | Verify relative trackpad & teardown |
+| **N-1** | *Pending (`Wi-Fi drop -> restore`)* | `ae12eb4`+ | Manual | `--network-paths` + session logs | Unit-tested (`network_recovery_tests`) | Not yet executed live | **`PENDING OWNER ACTION`** | Verify disconnect -> recovery cleanly |
+| **V-1** | *Pending (`Driver strategy review`)* | `ae12eb4`+ | Review | [VIRTUAL_GAMEPAD_PRODUCTION_PATH.md](./VIRTUAL_GAMEPAD_PRODUCTION_PATH.md) | `ViGEmBus` `RUNNING`/`DetectedTestOnly`; `VIIPER` `NOT INSTALLED` | Owner approval pending | **`PENDING OWNER ACTION`** | Zero new drivers installed in Phase 3 |

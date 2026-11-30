@@ -1,16 +1,22 @@
 # Track A (Task D) — Virtual Gamepad Production Path & Owner Approval Proposal
 
 **Date:** 2026-11-30  
-**Status:** **DESIGN & FEASIBILITY COMPLETE — NO DRIVER INSTALLED (`ViGEmBus = DetectedTestOnly / EOL`, `Alia5/VIIPER = Unavailable`)**  
-**Driver Mutation Policy:** **STRICTLY READ-ONLY.** No kernel drivers, UDE drivers, USB/IP filters, or third-party virtual HID services were downloaded, installed, or removed during Phase 3.
+**Status:** **DESIGN & FEASIBILITY COMPLETE — ZERO NEW DRIVERS INSTALLED IN PHASE 3 (`ViGEmBus v1.22.0` pre-existing Phase 2 install = `RUNNING` / `DetectedTestOnly`, `Alia5/VIIPER` = `NOT INSTALLED` / `Unavailable`)**  
+**Driver Mutation Policy:** **STRICTLY READ-ONLY.** Phase 3 automation downloaded, installed, and removed **zero new drivers** (`0` changes to kernel drivers, UDE drivers, USB/IP filters, or virtual HID services).
 
 ---
 
-## 1. Live Host Controller Verification (2026-11-30)
+## 1. Live Host Controller Verification & State Reconciliation (`2026-11-30 13:51 IST`)
 
-Verified directly on Windows 11 Pro via `sc.exe query ViGEmBus` and `nexadesk-host-manager --gamepad-status`:
-- **`ViGEmBus` (`LegacyVigemTestOnly`):** `STATE: 4 RUNNING` (`v1.22.0` pre-existing user install). Classified honestly as **`DetectedTestOnly` (`DETECTED`)** — never `Ready` — because upstream `nefarius/ViGEmBus` reached official End-of-Life (`2023-11-02`).
-- **`Alia5/VIIPER` (`ViiperPrototype`):** **`Unavailable`**. Neither `viiper.exe`, `%APPDATA%\VIIPER\viiper.key.txt`, nor `vadimgrn/usbip-win2` kernel services are installed.
+Verified read-only on Windows 11 Pro via `sc.exe query ViGEmBus`, `sc.exe qc ViGEmBus`, `Get-PnpDevice`, and `nexadesk-host-manager --gamepad-status`:
+
+| Layer | `nefarius/ViGEmBus v1.22.0` *(Phase 2 Manual Install)* | `Alia5/VIIPER` + `vadimgrn/usbip-win2` *(Production Target)* |
+|---|---|---|
+| **Installed on OS** | **YES** (`\SystemRoot\System32\drivers\ViGEmBus.sys`, `START_TYPE = SYSTEM_START`) | **NO** (`0` binaries/drivers installed) |
+| **Present in Windows PnP** | **YES** (`Status = OK`, `System`, `ROOT\SYSTEM\0001`) | **NO** |
+| **Kernel Service State** | **RUNNING** (`TYPE: 1 KERNEL_DRIVER`, `STATE: 4 RUNNING`) | **NOT RUNNING / ABSENT** |
+| **NexaDesk Detection (`virtual_gamepad.rs`)** | **DETECTED (`DetectedTestOnly`)** — intentionally marked `production_approved = false`, `eol_driver = true` (EOL `2023-11-02`), `managed_by_nexadesk = false` | **UNAVAILABLE (`Unavailable`)** — never claims `Ready` |
+
 - **Switching Safety Policy (`VirtualGamepadRegistry::validate_switch`):** Blocks switching virtual gamepad backends while an active Gaming or Desktop session is running (`ErrorCode::EngineAlreadyRunning`) and blocks selecting any unverified backend (`ErrorCode::NotImplemented`).
 
 ---
