@@ -515,7 +515,7 @@ try {
     if ($stutters.Count -eq 0) {
         '[]' | Set-Content -Path $eventsJsonPath -Encoding UTF8
     } else {
-        ConvertTo-Json -InputObject @($stutters) -Depth 5 | Set-Content -Path $eventsJsonPath -Encoding UTF8
+        ConvertTo-Json -InputObject ($stutters.ToArray()) -Depth 5 | Set-Content -Path $eventsJsonPath -Encoding UTF8
     }
     $summary | ConvertTo-Json -Depth 5 | Set-Content -Path $summaryJsonPath -Encoding UTF8
     Remove-Item -Path $soakStateFile -Force -ErrorAction SilentlyContinue

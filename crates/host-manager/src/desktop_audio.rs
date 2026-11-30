@@ -101,3 +101,110 @@ pub fn audit_desktop_audio_pipeline(endpoints: &[String]) -> DesktopAudioAuditRe
         recommendations,
     }
 }
+
+/// Fine-grained playback & browser readiness state surfaced cleanly without false Ready claims.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DesktopAudioPlaybackState {
+    Ready,
+    MutedAwaitingUserGesture,
+    WebRtcAudioTrackMissing,
+    EndpointUnavailable,
+    InterruptedDeviceInvalidated,
+}
+
+/// Runtime signals evaluated for Desktop audio capture and browser playback diagnostics.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DesktopAudioPlaybackProbe {
+    pub detected_endpoints: Vec<String>,
+    pub wasapi_device_invalidated: bool,
+    pub webrtc_audio_transceiver_active: bool,
+    pub dom_video_muted: bool,
+    pub user_gesture_unmuted: bool,
+}
+
+/// Structured diagnosis + operator guidance for Desktop audio states.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DesktopAudioStateDiagnostics {
+    pub state: DesktopAudioPlaybackState,
+    pub audible_playback_possible: bool,
+    pub physical_playback_verified: bool,
+    pub diagnostic_reason: String,
+    pub recommended_action: String,
+}
+
+/// Evaluates whether Desktop audio can reach the user's browser or why it is unavailable/muted/interrupted.
+pub fn evaluate_desktop_audio_state(
+    probe: &DesktopAudioPlaybackProbe,
+) -> DesktopAudioStateDiagnostics {
+    if probe.wasapi_device_invalidated {
+        return DesktopAudioStateDiagnostics {
+            state: DesktopAudioPlaybackState::InterruptedDeviceInvalidated,
+            audible_playback_possible: false,
+            physical_playback_verified: false,
+            diagnostic_reason:
+                "WASAPI loopback reported device invalidation/unplug (AUDCLNT_E_DEVICE_INVALIDATED)."
+                    .to_string(),
+            recommended_action:
+                "Re-open WASAPI loopback against the active eConsole render endpoint cleanly without mutating user defaults."
+                    .to_string(),
+        };
+    }
+
+    let has_usable_endpoint = probe
+        .detected_endpoints
+        .iter()
+        .any(|ep| classify_audio_endpoint(ep) != AudioEndpointKind::Other);
+    if !has_usable_endpoint {
+        return DesktopAudioStateDiagnostics {
+            state: DesktopAudioPlaybackState::EndpointUnavailable,
+            audible_playback_possible: false,
+            physical_playback_verified: false,
+            diagnostic_reason: "Zero active Windows render/VB-CABLE audio endpoints detected."
+                .to_string(),
+            recommended_action:
+                "Attach speakers/headphones or enable VB-CABLE virtual audio sink before Desktop audio testing."
+                    .to_string(),
+        };
+    }
+
+    if !probe.webrtc_audio_transceiver_active {
+        return DesktopAudioStateDiagnostics {
+            state: DesktopAudioPlaybackState::WebRtcAudioTrackMissing,
+            audible_playback_possible: false,
+            physical_playback_verified: false,
+            diagnostic_reason:
+                "Browser WebRTC connection has video-only transceiver (MediaKind::Audio absent in nexa-web)."
+                    .to_string(),
+            recommended_action:
+                "Negotiate recvonly Opus audio track in WebRTC peer connection or use Gaming Mode (Sunshine + Moonlight)."
+                    .to_string(),
+        };
+    }
+
+    if probe.dom_video_muted || !probe.user_gesture_unmuted {
+        return DesktopAudioStateDiagnostics {
+            state: DesktopAudioPlaybackState::MutedAwaitingUserGesture,
+            audible_playback_possible: false,
+            physical_playback_verified: false,
+            diagnostic_reason:
+                "Browser <video> element is muted or blocked by browser autoplay policy awaiting user unmute tap."
+                    .to_string(),
+            recommended_action:
+                "Click/tap explicit Unmute Audio control inside the browser viewer to satisfy user-gesture playback."
+                    .to_string(),
+        };
+    }
+
+    DesktopAudioStateDiagnostics {
+        state: DesktopAudioPlaybackState::Ready,
+        audible_playback_possible: true,
+        physical_playback_verified: false,
+        diagnostic_reason:
+            "Capture endpoint, WebRTC Opus track, and browser unmute gesture prerequisites are satisfied."
+                .to_string(),
+        recommended_action:
+            "Verify audible sound manually on target device (physical playback must be confirmed by owner)."
+                .to_string(),
+    }
+}

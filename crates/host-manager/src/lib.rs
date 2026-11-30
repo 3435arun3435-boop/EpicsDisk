@@ -18,13 +18,14 @@ pub mod virtual_gamepad;
 pub use adapters::{DesktopNexaAdapter, EngineAdapter, GamingSunshineAdapter, StartOutcome};
 pub use capabilities::{probe_windows_capabilities, CapabilityProbe, WindowsCapabilityProbe};
 pub use desktop_audio::{
-    audit_desktop_audio_pipeline, classify_audio_endpoint, AudioEndpointKind,
-    DesktopAudioAuditReport, DesktopAudioTransportStatus,
+    audit_desktop_audio_pipeline, classify_audio_endpoint, evaluate_desktop_audio_state,
+    AudioEndpointKind, DesktopAudioAuditReport, DesktopAudioPlaybackProbe,
+    DesktopAudioPlaybackState, DesktopAudioStateDiagnostics, DesktopAudioTransportStatus,
 };
 pub use desktop_hdr::{
-    convert_frame_to_bgra8_sdr, f16_bits_to_f32, linear_to_srgb_u8, tone_map_scrgb_pixel,
-    validate_copy_resource_compatibility, DxgiPixelFormat, HdrPipelineDefect, HdrToneMapConfig,
-    HdrToneMapOperator,
+    convert_frame_to_bgra8_sdr, f16_bits_to_f32, linear_to_srgb_u8, requires_surface_recreate,
+    tone_map_scrgb_pixel, validate_copy_resource_compatibility, DxgiColorSpace, DxgiPixelFormat,
+    HdrPipelineDefect, HdrToneMapConfig, HdrToneMapOperator, SurfaceCacheKey,
 };
 pub use error::{ErrorCode, HostError};
 pub use gaming_profiles::{

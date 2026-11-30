@@ -1,6 +1,6 @@
 # Phase 3 Acceptance Checklist
 
-**Current status (`2026-11-30` on `phase-3/native-host-manager`):** **IN PROGRESS — `FIX IMPLEMENTED — PHYSICAL RETEST PENDING` (Recurring 20-Min Stutter Investigation, Classifier/Soak Collector Fixes, Milestone 4A Abstractions & Automated Suites `29/29` Rust / `4/4` TS / `23/23` PS1 `PASS`; Physical Gameplay Revalidation `PENDING USER RUN`).** Frozen Phase 2 baseline verified (`phase-2-frozen-2026-11-29` @ `10bcb2c`); live `sunshine PID 11980` undisturbed.
+**Current status (`2026-11-30` on `phase-3/native-host-manager`):** **IN PROGRESS — `FIX IMPLEMENTED — PHYSICAL VALIDATION PENDING` (Tasks A–G Engineering & Automated Verification Complete: `33/33` Rust / `9/9` TS / `23/23` PS1 `PASS`; Release Builds & Live CLI Roundtrip `PASS`; 9 Physical User Tests `PENDING USER RUN` per [PHASE_3_GAMING_STABILITY_ACCEPTANCE.md](PHASE_3_GAMING_STABILITY_ACCEPTANCE.md)).** Frozen Phase 2 baseline verified (`phase-2-frozen-2026-11-29` @ `10bcb2c`); live Sunshine (`PID 11860`) undisturbed.
 
 ## Entry criteria
 - [x] Phase 1 completion report reviewed (`docs/phase-1/PHASE_1_REPORT.md`).
@@ -38,4 +38,4 @@
 
 ## Exit decision
 - [ ] PASS
-- [x] **IN PROGRESS / PARTIAL** — Phase 3 Native Host Manager, System Tray Dashboard, Priority 1 Gaming Stability, and **Milestone 4A** (`VirtualGamepadBackend`, Desktop HDR/Audio root-cause proofs & unit-tested reference modules) verified (`25/25` Rust tests, `4/4` TS tests, `17/17` PS1 tests, Release builds & live IPC checks); live VIIPER driver integration, live Desktop HDR/audio fixes, physical 30-min user Gaming soak, and WAN-disconnect validation remain before Phase 4.
+- [x] **IN PROGRESS / PARTIAL (`PHYSICAL VALIDATION PENDING`)** — Phase 3 Native Host Manager, System Tray Dashboard, Priority 1 Gaming Stability & Failover Hardening, Milestone 4A, and Completion Tasks A–G verified via automated suites (`33/33` Rust, `9/9` TS, `23/23` PS1, Release `nexadesk-host-manager.exe` & `nexadesk-desktop.exe`, live CLI checks preserving `PID 11860`); **physical 5m/20m/2x30m Gaming soak, live HDR monitor, audible Desktop audio, Android trackpad UX, offline WAN disconnect test, and `VIIPER` driver approval remain `PENDING USER RUN` before closing Phase 3 or entering Phase 4.**

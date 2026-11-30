@@ -52,6 +52,24 @@ Implemented in **`crates/host-manager/src/desktop_hdr.rs`**:
   - **SDR (`B8G8R8A8Unorm`):** Bit-for-bit passthrough copy; **zero modification to existing working SDR rendering**.
   - **HDR (`R16G16B16A16Float`):** Enforces full `width * 8` byte minimum pitch (rejecting truncated 4-bpp buffers), decodes 4x IEEE-754 `f16` little-endian channels (`R,G,B,A`), applies extended Reinhard (`HdrToneMapOperator::ReinhardExtended`) or fitted ACES Filmic (`AcesFilmicApprox`) highlight rolloff, applies IEC 61966-2-1 sRGB OETF transfer (`linear_to_srgb_u8`), clamps `NaN`/`±Inf`/negative scRGB values safely, clamps alpha `[0, 255]`, and swizzles `RGBA -> BGRA`.
 
-### Verified Unit Test Coverage (`crates/host-manager/tests/milestone4a_tests.rs`)
+### Verified Unit Test Coverage (`crates/host-manager/tests/milestone4a_tests.rs` & `tests/desktop_pipeline_tests.rs`)
 - `track_b_detects_copyresource_mismatch_and_tone_maps_hdr_without_breaking_sdr`: **PASS** (reproduces `CopyResource` mismatch error, verifies FP16 decode, preserves HDR highlight rolloff & paper-white neutrality, clamps NaN/Inf cleanly, rejects 4-bpp truncated HDR row pitch, and confirms bit-exact SDR `B8G8R8A8Unorm` passthrough).
-- **Live Windows HDR display test status:** **`NOT TESTED`** (deferred to dedicated Desktop capture patch/live HDR verification milestone).
+- **Task C Cache Invalidation Fix (`SurfaceCacheKey`, `DxgiColorSpace`, `requires_surface_recreate` in `desktop_hdr.rs`):** Prevents Defect 4 (reusing stale `B8G8R8A8_UNORM` textures when Windows HDR / Advanced Color is toggled while keeping resolution `1920x1080` unchanged). Verified by `desktop_hdr_surface_cache_invalidates_on_format_or_colorspace_toggle` in `tests/desktop_pipeline_tests.rs`.
+- **Live Windows HDR display test status:** **`PENDING USER RUN` / `NOT TESTED`** (Windows Display HDR / Auto HDR settings on this host were NOT mutated by automation).
+
+---
+
+## 3. Live Physical HDR Monitor Validation Procedure (`PENDING USER RUN`)
+
+When you are ready to physically validate Desktop Mode under Windows HDR without interfering with Gaming Stutter retests:
+
+1. **Baseline SDR Sanity Check (No Regression):**
+   - Confirm Windows **Settings -> System -> Display -> HDR** is **OFF**.
+   - Launch Desktop Mode (`nexa-agent.exe`), open the viewer in Chrome (`http://<LAN_IP>:3000` or active port), and confirm `1920x1080` desktop renders sharp colors at normal frame pacing (`~30–60 fps`, NOT `664 fps @ 76 Kbps` black frames).
+2. **HDR Toggle Transition Check (Targets Defect 1 + Defect 4):**
+   - Enable **Windows HDR (`Use HDR = ON`)** in Display Settings (requires HDR-capable display).
+   - Verify Registry `AdvancedColorEnabled` (`MonitorDataStore\...\AdvancedColorEnabled`) changes `0 -> 1` while resolution stays `1920x1080`.
+   - Confirm desktop stream does **not** collapse into a black `~76 Kbps` stream and highlights retain readable rolloff instead of clipped/grey blocks.
+   - Toggle **Use HDR = OFF** while the session remains open and confirm colors snap back cleanly to SDR `B8G8R8A8_UNORM` without black frames.
+3. **Evidence to Record:**
+   - Chrome DevTools / `chrome://webrtc-internals` `bytesReceived` bitrate + `framesDecoded/s` during SDR, HDR-ON, and HDR-OFF transitions, plus screenshot confirmation on phone/viewer.

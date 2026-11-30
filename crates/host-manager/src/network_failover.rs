@@ -170,6 +170,10 @@ pub struct NetworkFailoverController {
     pub consecutive_poor_windows: u32,
     pub last_switch_epoch_secs: Option<u64>,
     pub awaiting_recovery_verification: bool,
+    pub pending_reconnect_endpoint: Option<String>,
+    pub retry_attempts: u32,
+    pub session_state_consistent: bool,
+    incident_log: Vec<String>,
 }
 
 impl Default for NetworkFailoverController {
@@ -181,11 +185,42 @@ impl Default for NetworkFailoverController {
             consecutive_poor_windows: 0,
             last_switch_epoch_secs: None,
             awaiting_recovery_verification: false,
+            pending_reconnect_endpoint: None,
+            retry_attempts: 0,
+            session_state_consistent: true,
+            incident_log: Vec::new(),
         }
     }
 }
 
+const MAX_INCIDENT_LOG_ENTRIES: usize = 128;
+
 impl NetworkFailoverController {
+    fn record_incident(&mut self, entry: String) {
+        if self.incident_log.len() >= MAX_INCIDENT_LOG_ENTRIES {
+            self.incident_log.remove(0);
+        }
+        self.incident_log.push(entry);
+    }
+
+    /// Returns structured connection-transition and recovery incident entries.
+    pub fn incident_log(&self) -> &[String] {
+        &self.incident_log
+    }
+
+    /// Clears transient failure/retry state cleanly when a streaming session terminates.
+    pub fn reset_on_session_end(&mut self) {
+        self.state = ConnectionState::Discovering;
+        self.active_path_id = None;
+        self.consecutive_poor_windows = 0;
+        self.last_switch_epoch_secs = None;
+        self.awaiting_recovery_verification = false;
+        self.pending_reconnect_endpoint = None;
+        self.retry_attempts = 0;
+        self.session_state_consistent = true;
+        self.record_incident("[session_end] controller state reset clean".to_string());
+    }
+
     /// Evaluates current and backup network paths with hysteresis and anti-flapping cooldown.
     pub fn evaluate(
         &mut self,
@@ -204,8 +239,17 @@ impl NetworkFailoverController {
         scored.sort_by(|a, b| b.score.total_cmp(&a.score));
 
         if scored.is_empty() || scored.iter().all(|s| !s.candidate.sunshine_reachable) {
+            let prev_state = self.state;
             self.state = ConnectionState::ConnectionFailed;
             self.consecutive_poor_windows = 0;
+            self.retry_attempts = self.retry_attempts.saturating_add(1);
+            self.session_state_consistent = false;
+            if prev_state != ConnectionState::ConnectionFailed {
+                self.record_incident(format!(
+                    "[ts={now_epoch_secs}] CONNECTION_FAILED (prev={prev_state:?}, active={:?}, retry_attempts={})",
+                    self.active_path_id, self.retry_attempts
+                ));
+            }
             notifications.push(
                 "No healthy LAN, Ethernet, or trusted private VPN endpoint found for Sunshine."
                     .to_string(),
@@ -226,12 +270,18 @@ impl NetworkFailoverController {
         if self.active_path_id.is_none() {
             if let Some(best) = scored.iter().find(|s| s.healthy).or_else(|| scored.first()) {
                 self.active_path_id = Some(best.candidate.id.clone());
+                self.session_state_consistent = best.healthy;
+                self.retry_attempts = 0;
                 self.state = match best.candidate.kind {
                     PathKind::TrustedVpnOverlay | PathKind::ApprovedRemote => {
                         ConnectionState::VpnAvailable
                     }
                     _ => ConnectionState::LanAvailable,
                 };
+                self.record_incident(format!(
+                    "[ts={now_epoch_secs}] PRIMARY_SELECTED path={} ep={}",
+                    best.candidate.id, best.candidate.ip_address
+                ));
                 notifications.push(format!(
                     "Selected primary endpoint {} ({}) [score {:.1}]",
                     best.candidate.ip_address, best.candidate.adapter_name, best.score
@@ -264,15 +314,29 @@ impl NetworkFailoverController {
             if self.awaiting_recovery_verification {
                 self.state = ConnectionState::Recovered;
                 self.awaiting_recovery_verification = false;
+                self.pending_reconnect_endpoint = None;
+                self.retry_attempts = 0;
+                self.session_state_consistent = true;
+                self.record_incident(format!("[ts={now_epoch_secs}] RECOVERED path={current_id}"));
                 notifications.push("Connection recovered and verified healthy.".to_string());
             } else {
                 let kind = current_scored.unwrap().candidate.kind;
+                let was_inconsistent = !self.session_state_consistent;
+                self.pending_reconnect_endpoint = None;
+                self.retry_attempts = 0;
+                self.session_state_consistent = true;
                 self.state = match kind {
                     PathKind::TrustedVpnOverlay | PathKind::ApprovedRemote => {
                         ConnectionState::VpnConnected
                     }
                     _ => ConnectionState::LanConnected,
                 };
+                if was_inconsistent {
+                    self.record_incident(format!(
+                        "[ts={now_epoch_secs}] RESTORED path={current_id} state={:?}",
+                        self.state
+                    ));
+                }
             }
             self.consecutive_poor_windows = 0;
             let ep = current_scored.map(|s| s.candidate.ip_address.clone());
@@ -314,22 +378,42 @@ impl NetworkFailoverController {
 
         if self.consecutive_poor_windows >= self.policy.poor_windows_threshold && !in_cooldown {
             if let Some(alt) = best_alt {
+                let duplicate_reconnect = self.pending_reconnect_endpoint.as_deref()
+                    == Some(alt.candidate.ip_address.as_str());
                 self.state = ConnectionState::FailingOver;
                 self.active_path_id = Some(alt.candidate.id.clone());
                 self.consecutive_poor_windows = 0;
                 self.last_switch_epoch_secs = Some(now_epoch_secs);
                 // Never claim RECOVERED before the new path verifies active/connected!
                 self.awaiting_recovery_verification = true;
-                notifications.push(format!(
-                    "Alternative connection {} ({}) verified healthier [score {:.1}]. Reconnect Moonlight to {} (external Moonlight Android does not seamlessly switch network interface mid-stream).",
-                    alt.candidate.ip_address, alt.candidate.adapter_name, alt.score, alt.candidate.ip_address
-                ));
+                self.session_state_consistent = false;
+                self.retry_attempts = self.retry_attempts.saturating_add(1);
+                self.pending_reconnect_endpoint = Some(alt.candidate.ip_address.clone());
+                if duplicate_reconnect {
+                    self.record_incident(format!(
+                        "[ts={now_epoch_secs}] DUPLICATE_RECONNECT_SUPPRESSED target={} ({})",
+                        alt.candidate.id, alt.candidate.ip_address
+                    ));
+                    notifications.push(format!(
+                        "Suppressed duplicate reconnect prompt for already-pending endpoint {}.",
+                        alt.candidate.ip_address
+                    ));
+                } else {
+                    self.record_incident(format!(
+                        "[ts={now_epoch_secs}] FAILOVER {current_id} -> {} ({})",
+                        alt.candidate.id, alt.candidate.ip_address
+                    ));
+                    notifications.push(format!(
+                        "Alternative connection {} ({}) verified healthier [score {:.1}]. Reconnect Moonlight to {} (external Moonlight Android does not seamlessly switch network interface mid-stream).",
+                        alt.candidate.ip_address, alt.candidate.adapter_name, alt.score, alt.candidate.ip_address
+                    ));
+                }
                 return FailoverDecision {
                     state: self.state,
                     active_path_id: self.active_path_id.clone(),
                     recommended_path_id: Some(alt.candidate.id.clone()),
                     recommended_endpoint: Some(alt.candidate.ip_address.clone()),
-                    moonlight_reconnect_required: true,
+                    moonlight_reconnect_required: !duplicate_reconnect,
                     transparent_roaming_supported: false,
                     notifications,
                     scored_paths: scored,

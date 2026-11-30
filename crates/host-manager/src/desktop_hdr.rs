@@ -39,6 +39,40 @@ impl DxgiPixelFormat {
     }
 }
 
+/// DXGI color spaces relevant to Windows SDR vs HDR desktop capture.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DxgiColorSpace {
+    /// Standard sRGB (gamma 2.2, BT.709 primaries).
+    RgbFullG22NoneP709,
+    /// Windows DWM scRGB linear FP16 wide gamut / HDR.
+    RgbFullG10NoneP709,
+    /// HDR10 ST.2084 PQ BT.2020.
+    RgbFullG2084NoneP2020,
+    Unknown(u32),
+}
+
+/// Format-aware texture/staging cache key fixing upstream `(width, height)`-only cache reuse defects
+/// (`capture.rs:202,344`) when Windows HDR toggles on/off at identical resolution.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SurfaceCacheKey {
+    pub width: u32,
+    pub height: u32,
+    pub format: DxgiPixelFormat,
+    pub color_space: DxgiColorSpace,
+}
+
+/// Returns `true` when cached capture/staging textures must be recreated for the incoming frame.
+pub fn requires_surface_recreate(
+    cached: Option<&SurfaceCacheKey>,
+    incoming: &SurfaceCacheKey,
+) -> bool {
+    match cached {
+        Some(prev) => prev != incoming,
+        None => true,
+    }
+}
+
 /// Specific D3D11 / DXGI pipeline defect identified when surface formats mismatch.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HdrPipelineDefect {

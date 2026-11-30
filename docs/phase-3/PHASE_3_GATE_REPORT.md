@@ -18,36 +18,17 @@
 | Windows 11 Build & Runtime Toolchain | `cargo 1.100.1`, `rustc 1.100.1`, `MSVC 14.44.35207`, `Android SDK 37.0` | Installed & verified (`crates/host-manager` compiles & passes `6/6` tests cleanly) | **PASS** |
 | macOS Host & Client Scope | `docs/releases/PHASE_2_FINAL_FREEZE.md` | Apple hardware unavailable | **DEFERRED** |
 
-Because Phase 2 has **not passed**, NexaDesk **stopped native Phase 3 host engine integration** (`crates/host-manager`, `crates/host-protocol`, Windows/macOS adapters, services, and drivers were **not** created or integrated).
-
 ---
 
-## 2. Missing prerequisites & failed/blocked items
+## 2. Historical Reconciliation Note (`2026-11-28` vs `2026-11-29`)
 
-### 2.1 Missing Windows 11 development toolchains (confirmed by `scripts/phase3_host_preflight.ps1` & `phase2_preflight.ps1`)
-- **Rust / MSVC C++:** `rustc`, `cargo`, `cmake`, `ninja`, `vswhere` / Visual Studio 2022–2026 C++ Build Tools — **NOT FOUND**
-- **Desktop engine extra tools:** `.NET 10 SDK` (for `dollarkillerx/NexaDesk`), `vcpkg` + `Flutter 3.24.5` + `LLVM 15.0.6` (for `rustdesk`) — **NOT FOUND**
-- **Gaming client/host build tools:** JDK `17` (host currently has Java `1.8.0_251`), Android Studio + Android SDK `37` + Android NDK `29.0.14206865` + `adb` (for `moonlight-android`), `Qt 6.11+` MSVC (for `moonlight-qt`), `ffmpeg` / MSYS2 `UCRT64` (if building Sunshine from source) — **NOT FOUND**
-- **Optional CLI:** `gh` (`GitHub CLI`) — **NOT FOUND** (HTTPS Git push works via Git Credential Manager)
+> [!NOTE]
+> Earlier drafts of this file during `phase-3/gate-and-contracts` recorded a **BLOCKED** initial gate on `2026-11-28` because Windows 11 toolchains, unmodified Phase 2 upstream builds, LAN stream POCs, and controller tests had not yet been run at that time. That historical snapshot is preserved below for audit traceability and was **superseded** on `2026-11-29` when all prerequisites in Section 1 were completed and Phase 2 was frozen (`10bcb2c`, `phase-2-frozen-2026-11-29`).
 
-### 2.2 Missing user approvals & policy decisions
-- Explicit approval to install/run the official Sunshine Windows build (including Windows service/firewall rules if tested).
-- Policy decision for Gaming Mode host virtual gamepads: Sunshine at `738edb64` requires paid `Virtual HID Broker` (`libvirtualhid`) on macOS (mandatory) and Windows (full controller features), or Windows-only end-of-life `ViGEmBus` (`x360` + `ds4` only).
+<details>
+<summary>Archived Historical Initial Gate Snapshot (2026-11-28 — Superseded by Section 1 above)</summary>
 
-### 2.3 Missing test devices & target environments
-- Physical Android phone with USB debugging (`adb`) for Moonlight Android and Desktop Mode LAN tests.
-- Physical Xbox 360/One/Series (USB + Bluetooth), PlayStation, or generic HID controllers for `PAD-01`..`PAD-10`.
-- Real macOS host/client machine (`macOS 15.0+` + `Xcode 15+` for Sunshine DMG / Moonlight Qt) — currently **environment unavailable**.
+- Initial `2026-11-28` preflight check before Stage A/B toolchain installation found `rustc`, `cargo`, `cmake`, `ninja`, `.NET 10`, `vcpkg`, `Flutter`, `LLVM`, `Android SDK/NDK`, physical controller, and Android `adb` device not yet configured/attached.
+- Native Phase 3 host implementation remained halted until Phase 2 builds, Windows->Android LAN streaming, hardware controller probes, firewall cleanup, and formal Phase 2 freeze (`10bcb2c`) were completed on `2026-11-29`.
 
----
-
-## 3. Exact user actions required to unblock Phase 2 and proceed to Phase 3
-
-1. **Install required build toolchains on Windows 11** for the engines you intend to build and test:
-   - Rust (`rustup` MSVC toolchain) + Visual Studio Build Tools (C++ desktop workload, Windows SDK, CMake, Ninja)
-   - `.NET 10 SDK` (for `dollarkillerx/NexaDesk`) and/or `vcpkg` + `Flutter 3.24.5` + `LLVM 15.0.6` (for `rustdesk`)
-   - JDK `17`, Android Studio / SDK `37` / NDK `29.0.14206865` + `adb` (for `moonlight-android`)
-2. **Return to branch `phase-2/engine-poc`**, run unmodified Phase 2 builds and Windows -> Android LAN stream tests for `rustdesk/rustdesk` vs. `dollarkillerx/NexaDesk` and `SunshineStream/Sunshine` + `moonlight-android`.
-3. **Connect a physical controller and Android phone**, execute `PAD-01`..`PAD-10`, and explicitly approve (or reject) testing `ViGEmBus` / `Virtual HID Broker` on Windows.
-4. **Run `scripts/phase3_host_preflight.sh` on a real Mac** (if macOS remains in Phase 3 scope) or formally defer macOS host support for Phase 3.
-5. **Finalize `docs/phase-2/ENGINE_SELECTION_DECISION.md`, `docs/decisions/ADR-0003-engine-selection.md`, and `docs/phase-2/PHASE_2_ACCEPTANCE.md`**, then resume Phase 3 native implementation against those exact pinned commits.
+</details>

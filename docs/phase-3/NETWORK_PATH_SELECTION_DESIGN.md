@@ -43,4 +43,15 @@ Safeguards:
 ## 4. Moonlight Android Client Compatibility & Security Boundaries
 
 - **External Moonlight APK Constraint:** The third-party `moonlight-android` client cannot silently hot-swap OS sockets between Wi-Fi and WireGuard/Tailscale mid-stream without interrupting RTSP/UDP. NexaDesk sets `transparent_roaming_supported = false` and `moonlight_reconnect_required = true`, surfacing the recommended fallback endpoint cleanly so user downtime stays minimal.
+- **Duplicate Reconnect Suppression & Teardown Reset (`network_failover.rs`):** Tracks `pending_reconnect_endpoint`, `retry_attempts`, `session_state_consistent`, structured `incident_log`, and `reset_on_session_end()` so identical pending targets do not spam reconnect prompts and session termination leaves clean state.
 - **Zero Public Exposure:** NexaDesk never opens Sunshine Web UI or RTSP/UDP ports to the public internet, never enables UPnP automatically, and never creates unrestricted `Public` allow rules or disables Windows Firewall.
+
+---
+
+## 5. Offline Physical WAN Disconnect / Recovery Validation Procedure (`PENDING USER RUN`)
+
+To verify that a real Wi-Fi disconnect/reconnect recovers cleanly without crashing NexaDesk Host Manager or corrupting stream state:
+1. Start Host Manager + Gaming session (`1920x1080 @ 60fps`), connect single phone client.
+2. Disconnect Wi-Fi temporarily (`10–15s`) or unplug router WAN/tether briefly and re-enable it.
+3. Verify `nexadesk-host-manager --network-paths` transitions cleanly (`LAN_CONNECTED -> CONNECTION_FAILED/LAN_DEGRADED -> RECOVERED`) with zero host crash and clean session reconnect in Moonlight.
+4. Record outcome in `docs/phase-3/HOST_SESSION_TEST_RESULTS.md` (**automated unit tests passed via mocks; physical live toggle remains `PENDING USER RUN`**).
