@@ -1,0 +1,36 @@
+﻿{
+    "schemaVersion":  "nexadesk.soak.v2",
+    "reportDir":  "%LOCALAPPDATA%\\NexaDesk\\soak-reports\\20261130-141612",
+    "startedAtUtc":  "2026-11-30T08:46:13.0173316Z",
+    "finishedAtUtc":  "2026-11-30T08:51:13.8732073Z",
+    "actualDurationSec":  300.9,
+    "intervalSeconds":  1,
+    "sampleCount":  294,
+    "stutterEventCount":  2,
+    "collectionGapCount":  0,
+    "maxSampleGapMs":  2128.2,
+    "avgLoopOverheadMs":  228.8,
+    "gameRenderedFpsStatus":  "EXTERNAL_FPS_COLLECTOR_NOT_ATTACHED (never inferred from stream FPS)",
+    "clientTelemetryStatus":  "CLIENT_TELEMETRY_UNAVAILABLE (record Moonlight Android stats overlay separately)",
+    "networkStats":  {
+                         "clientIpProbe":  "10.227.248.32",
+                         "clientIpSource":  "explicit",
+                         "avgRttMs":  4.79,
+                         "medianRttMs":  3,
+                         "p95RttMs":  15,
+                         "jitterMs":  3.47,
+                         "packetLossPct":  0
+                     },
+    "sunshineAnomalies":  {
+                              "sunshineLogPath":  "D:\\NexaDesk\\Tools\\Sunshine\\2026.914.233613\\Sunshine\\config\\sunshine.log",
+                              "nvencEncodeTimeoutsDelta":  0,
+                              "wsasendEnobufsDelta":  0,
+                              "maxConcurrentSessions":  0,
+                              "displayHdr4125Events":  0
+                          },
+    "incidentMarkersCount":  0,
+    "vramPeakPct":  89.2,
+    "gpuTempMaxC":  64.5,
+    "nvencMaxPct":  10,
+    "cpuAvgPct":  24.47
+}

@@ -1,0 +1,45 @@
+# NexaDesk — Project Master Status
+
+**Backup Date:** 2026-11-30  
+**Canonical GitHub Repository:** `https://github.com/3435arun3435-boop/EpicsDisk.git`  
+**Active Development Branch:** `phase-3/native-host-manager`  
+**Overall Project Gate:** **Phase 3 — Software Implementation Verified / Physical Hardware Validation Open (Phase 4 NOT Started; `macOS` Deferred)**
+
+---
+
+## 1. Phase Gate Summary
+
+| Phase | Branch / Tag | Status | Verified Highlights |
+|---|---|---|---|
+| **Phase 1 — Foundation** | `main` (`6af6d4e`) | **COMPLETE** | Architecture (`FINAL_ARCHITECTURE.md`, `ADR-0001`), 7-phase roadmap, Desktop vs Gaming engine split, mode precedence, controller/haptics spec, license/governance baseline, 0 broken links. |
+| **Phase 2 — Open-Source Engine POC** | `phase-2/final-poc-closeout` (`10bcb2c`, tag `phase-2-frozen-2026-11-29`) | **FORMALLY FROZEN** | Verified Windows toolchains, clean upstream builds (`SDL3`, `rustdesk-server`, `dollarkillerx/NexaDesk`, `moonlight-android`), `Sunshine v2026.914.233613` + `Moto G34 5G` live LAN gaming, `VB-CABLE` headless audio, `ViGEmBus` `PAD-02` USB OTG & `PAD-07` SDL3 probes, Private+LocalSubnet firewall cleanup, One-Click Gaming scripts. |
+| **Phase 3 — Native Host Manager & Stutter Stabilization** | `phase-3/native-host-manager` | **SOFTWARE COMPLETE / PHYSICAL VALIDATION PENDING** | Native Rust Host Manager (`crates/host-manager/`), Named Pipe IPC w/ current-user SID DACL, Tauri 2 + React 19 System Tray dashboard (`apps/desktop/`), GTX 1650 telemetry + 14-cause stutter classifier + adaptive profiles, LAN/VPN failover + recovery hardening, `VirtualGamepadBackend` + `VIIPER` proposal, Desktop HDR scRGB/`SurfaceCacheKey` + Audio state machine + Mobile Touch/Trackpad controller, `1s` soak collector (`4883482`), and G-1 Run 2 `INCONCLUSIVE` evidence preserved. |
+| **Phase 4–7** | — | **NOT STARTED** | Must NOT begin until Phase 3 physical validation gates (`G-1..G-4`, `D-1..D-3`, `N-1`, `V-1`) close honestly. |
+
+---
+
+## 2. Preserved Branches & Tag References
+
+| Reference | Commit SHA | Purpose |
+|---|---|---|
+| `main` | `6af6d4e` | Closed Phase 1 baseline |
+| `phase-2/engine-poc` | `0145b3a` | Historical Phase 2 POC branch |
+| `phase-2/final-poc-closeout` | `10bcb2c` | **Frozen** Phase 2 baseline |
+| `tag: phase-2-frozen-2026-11-29` | `10bcb2c` | Immutable Phase 2 freeze tag |
+| `phase-3/gate-and-contracts` | `6f62614` | Phase 3 gate contracts checkpoint |
+| `phase-3/native-host-manager` | *(HEAD after backup commit)* | Active Phase 3 codebase & evidence source of truth |
+
+---
+
+## 3. Physical Validation Status (9 Open Owner Items)
+
+| Test ID | Scope | Current Evidence Status |
+|---|---|---|
+| **G-1** | 5-min Controlled `tlou-i` Gameplay Smoke | **`INCONCLUSIVE`** — Run 2 (`20261130-141612`) collected `300.9s` / `294` samples (`0` gaps, `0` NVENC/`10055` deltas, `4.79 ms` RTT, `0%` loss), but `tlou-i.exe` exited at `5.5s` (`289/294` idle desktop samples; `0` owner overlay stats). Never altered to PASS. |
+| **G-2** | 20-min Stutter Regression Comparison | **`PENDING OWNER ACTION`** (blocked on clean active G-1). |
+| **G-3 / G-4** | 2 x 30-min Sustained Gameplay Repeats | **`PENDING OWNER ACTION`** (blocked on G-2). |
+| **D-1** | Physical HDR Monitor Toggle (`Use HDR`) | **`PENDING OWNER ACTION`** (unit-tested in `desktop_pipeline_tests.rs`). |
+| **D-2** | Audible Desktop Browser Audio E2E | **`PENDING OWNER ACTION`** (state machine unit-tested; upstream `<video muted>` browser audio remains unimplemented). |
+| **D-3** | Android Mobile Touch & Relative Trackpad UX | **`PENDING OWNER ACTION`** (`DesktopInputController` unit-tested in `desktopInputController.test.ts`). |
+| **N-1** | Offline Wi-Fi Drop -> Restoration Failover | **`PENDING OWNER ACTION`** (`NetworkFailoverController` unit-tested in `network_recovery_tests.rs`). |
+| **V-1** | Virtual Gamepad Production Path (`VIIPER`) | **`PENDING OWNER APPROVAL`** (`ViGEmBus v1.22.0` pre-existing Phase 2 install = `RUNNING` / `DetectedTestOnly`; `Alia5/VIIPER` = `NOT INSTALLED` / `Unavailable`). |
