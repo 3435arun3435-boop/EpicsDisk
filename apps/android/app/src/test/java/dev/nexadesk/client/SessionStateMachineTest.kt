@@ -70,4 +70,37 @@ class SessionStateMachineTest {
         )
         assertEquals(EngineMode.DESKTOP, phoneManualDesktop)
     }
+
+    @Test
+    fun endDiscoveryRestoresPreviousReadyOrDisconnectedStateAndErrorRecoversViaHostConnected() {
+        val sm = SessionStateMachine()
+
+        // Discovery from DISCONNECTED ends back at DISCONNECTED
+        assertTrue(sm.apply(SessionEvent.BeginDiscovery).isSuccess)
+        assertEquals(ClientSessionState.DISCOVERING, sm.state)
+        assertTrue(sm.apply(SessionEvent.EndDiscovery(restoreReady = false)).isSuccess)
+        assertEquals(ClientSessionState.DISCONNECTED, sm.state)
+
+        // Pair/auth to READY, scan again, then EndDiscovery(restoreReady = true) returns to READY
+        assertTrue(sm.apply(SessionEvent.HostConnected).isSuccess)
+        assertTrue(sm.apply(SessionEvent.BeginAuthentication).isSuccess)
+        assertTrue(sm.apply(SessionEvent.AuthenticatedReady).isSuccess)
+        assertEquals(ClientSessionState.READY, sm.state)
+
+        assertTrue(sm.apply(SessionEvent.BeginDiscovery).isSuccess)
+        assertEquals(ClientSessionState.DISCOVERING, sm.state)
+        assertTrue(sm.apply(SessionEvent.EndDiscovery(restoreReady = true)).isSuccess)
+        assertEquals(ClientSessionState.READY, sm.state)
+
+        // Error state can recover cleanly via HostConnected -> BeginAuthentication -> AuthenticatedReady
+        val failOutcome = sm.apply(SessionEvent.Fail("Temporary PIN failure")).getOrThrow()
+        assertEquals(ClientSessionState.ERROR, failOutcome.state)
+        assertEquals("Temporary PIN failure", failOutcome.lastError)
+
+        assertTrue(sm.apply(SessionEvent.HostConnected).isSuccess)
+        assertTrue(sm.apply(SessionEvent.BeginAuthentication).isSuccess)
+        val recovered = sm.apply(SessionEvent.AuthenticatedReady).getOrThrow()
+        assertEquals(ClientSessionState.READY, recovered.state)
+        assertEquals(null, recovered.lastError)
+    }
 }

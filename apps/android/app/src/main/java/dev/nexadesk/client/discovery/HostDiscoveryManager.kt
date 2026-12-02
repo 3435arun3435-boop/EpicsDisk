@@ -76,23 +76,35 @@ object HostAddressValidator {
     }
 
     /**
-     * Merges a newly discovered or probed host without creating duplicate IP or uniqueId rows,
+     * Merges a newly discovered or probed host without creating duplicate IP or uniqueId rows
+     * (and cleans up any orphaned placeholder rows when a host's uniqueId resolves at a new IP),
      * preserving existing paired SHA-256 fingerprints rather than downgrading them.
      */
     fun mergeHostList(existing: List<DiscoveredHost>, incoming: DiscoveredHost): List<DiscoveredHost> {
-        val idx = existing.indexOfFirst {
-            (incoming.uniqueId.isNotBlank() && it.uniqueId == incoming.uniqueId) ||
-                it.ipAddress == incoming.ipAddress
+        val matchingIndices = existing.indices.filter { idx ->
+            val item = existing[idx]
+            (incoming.uniqueId.isNotBlank() && item.uniqueId == incoming.uniqueId) ||
+                item.ipAddress == incoming.ipAddress
         }
-        if (idx < 0) return existing + incoming
+        if (matchingIndices.isEmpty()) return existing + incoming
 
-        val prev = existing[idx]
+        // Prefer a paired / uniqueId-bearing entry as the primary record to preserve vault metadata.
+        val primaryIdx = matchingIndices.firstOrNull { existing[it].uniqueId.isNotBlank() || existing[it].isPaired }
+            ?: matchingIndices.first()
+        val prev = existing[primaryIdx]
+        val hasNsdMatch = matchingIndices.any { existing[it].source == DiscoverySource.NSD_MDNS }
+
         val preservedFp = if (incoming.hostFingerprintSha256.startsWith("unverified") ||
             incoming.hostFingerprintSha256 == "pending-tls-pair"
         ) {
             prev.hostFingerprintSha256
         } else {
             incoming.hostFingerprintSha256
+        }
+        val mergedSource = when {
+            prev.source == DiscoverySource.SAVED_VAULT -> prev.source
+            hasNsdMatch && incoming.source == DiscoverySource.MANUAL_IP -> DiscoverySource.NSD_MDNS
+            else -> incoming.source
         }
         val merged = prev.copy(
             hostId = incoming.hostId.ifBlank { prev.hostId },
@@ -101,7 +113,7 @@ object HostAddressValidator {
             ipAddress = incoming.ipAddress,
             port = incoming.port,
             httpsPort = incoming.httpsPort,
-            source = if (prev.source == DiscoverySource.SAVED_VAULT) prev.source else incoming.source,
+            source = mergedSource,
             hostFingerprintSha256 = preservedFp,
             onlineState = if (incoming.onlineState == HostOnlineState.UNKNOWN) prev.onlineState else incoming.onlineState,
             lastLatencyMs = incoming.lastLatencyMs ?: prev.lastLatencyMs,
@@ -110,7 +122,16 @@ object HostAddressValidator {
             currentGameId = if (incoming.onlineState == HostOnlineState.ONLINE) incoming.currentGameId else prev.currentGameId,
             diagnostic = incoming.diagnostic ?: prev.diagnostic
         )
-        return existing.toMutableList().also { it[idx] = merged }
+        val duplicateSet = matchingIndices.toSet()
+        val out = mutableListOf<DiscoveredHost>()
+        existing.forEachIndexed { idx, host ->
+            if (idx == primaryIdx) {
+                out.add(merged)
+            } else if (idx !in duplicateSet) {
+                out.add(host)
+            }
+        }
+        return out
     }
 }
 
@@ -128,11 +149,69 @@ class AndroidNsdHostBrowser(
     private val mainHandler = Handler(Looper.getMainLooper())
     private var listener: NsdManager.DiscoveryListener? = null
     private val seenKeys = linkedSetOf<String>()
+    private val resolveLock = Any()
+    private val pendingResolves = ArrayDeque<NsdServiceInfo>()
+    private var resolveInFlight = false
 
     private val timeoutRunnable = Runnable {
         stopDiscovery()
         onDiscoveryDiagnostic("LAN mDNS scan finished (15s window). Tap Scan again or enter Host IP manually.")
         onDiscoveryTimeout()
+    }
+
+    private fun enqueueResolve(mgr: NsdManager, serviceInfo: NsdServiceInfo) {
+        val nextToResolve = synchronized(resolveLock) {
+            pendingResolves.addLast(serviceInfo)
+            if (resolveInFlight) return
+            resolveInFlight = true
+            pendingResolves.removeFirstOrNull()
+        } ?: return
+        resolveNext(mgr, nextToResolve)
+    }
+
+    private fun resolveNext(mgr: NsdManager, serviceInfo: NsdServiceInfo) {
+        @Suppress("DEPRECATION")
+        mgr.resolveService(serviceInfo, object : NsdManager.ResolveListener {
+            private fun pumpQueue() {
+                val next = synchronized(resolveLock) {
+                    val item = pendingResolves.removeFirstOrNull()
+                    if (item == null) {
+                        resolveInFlight = false
+                    }
+                    item
+                }
+                if (next != null) {
+                    resolveNext(mgr, next)
+                }
+            }
+
+            override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
+                onDiscoveryDiagnostic("Resolve failed for ${info.serviceName} (code=$errorCode)")
+                pumpQueue()
+            }
+
+            override fun onServiceResolved(info: NsdServiceInfo) {
+                @Suppress("DEPRECATION")
+                val hostAddr = info.host?.hostAddress
+                if (hostAddr != null && HostAddressValidator.validate(hostAddr) is HostAddressValidation.Valid) {
+                    val key = "$hostAddr:${info.port}"
+                    if (seenKeys.add(key)) {
+                        onHostResolved(
+                            DiscoveredHost(
+                                hostId = "nsd-${info.serviceName}-$hostAddr",
+                                displayName = info.serviceName,
+                                ipAddress = hostAddr,
+                                port = info.port.takeIf { it > 0 } ?: 47989,
+                                source = DiscoverySource.NSD_MDNS,
+                                hostFingerprintSha256 = "unverified-until-probe",
+                                onlineState = HostOnlineState.PROBING
+                            )
+                        )
+                    }
+                }
+                pumpQueue()
+            }
+        })
     }
 
     fun startDiscovery(timeoutMs: Long = 15_000L) {
@@ -149,33 +228,7 @@ class AndroidNsdHostBrowser(
             }
 
             override fun onServiceFound(serviceInfo: NsdServiceInfo) {
-                @Suppress("DEPRECATION")
-                mgr.resolveService(serviceInfo, object : NsdManager.ResolveListener {
-                    override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
-                        onDiscoveryDiagnostic("Resolve failed for ${info.serviceName} (code=$errorCode)")
-                    }
-
-                    override fun onServiceResolved(info: NsdServiceInfo) {
-                        @Suppress("DEPRECATION")
-                        val hostAddr = info.host?.hostAddress ?: return
-                        if (HostAddressValidator.validate(hostAddr) is HostAddressValidation.Valid) {
-                            val key = "$hostAddr:${info.port}"
-                            if (seenKeys.add(key)) {
-                                onHostResolved(
-                                    DiscoveredHost(
-                                        hostId = "nsd-${info.serviceName}-$hostAddr",
-                                        displayName = info.serviceName,
-                                        ipAddress = hostAddr,
-                                        port = info.port.takeIf { it > 0 } ?: 47989,
-                                        source = DiscoverySource.NSD_MDNS,
-                                        hostFingerprintSha256 = "unverified-until-probe",
-                                        onlineState = HostOnlineState.PROBING
-                                    )
-                                )
-                            }
-                        }
-                    }
-                })
+                enqueueResolve(mgr, serviceInfo)
             }
 
             override fun onServiceLost(serviceInfo: NsdServiceInfo) {
@@ -200,6 +253,10 @@ class AndroidNsdHostBrowser(
 
     fun stopDiscovery() {
         mainHandler.removeCallbacks(timeoutRunnable)
+        synchronized(resolveLock) {
+            pendingResolves.clear()
+            resolveInFlight = false
+        }
         val active = listener ?: return
         listener = null
         try {

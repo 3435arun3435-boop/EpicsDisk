@@ -4,7 +4,9 @@
 
 NexaDesk is intended to be an open-source project. The repository must remain auditable and preserve the provenance and license obligations of every reused component.
 
-## Why the root license is pending
+## Why the root license decision remains pending
+
+> **Note (`2026-12-03` reconciliation):** Root `Cargo.toml` currently declares `[workspace.package] license = "GPL-3.0-or-later"` for NexaDesk's original Rust workspace crates, **but no root `LICENSE` file has been approved yet**. Importantly, `SunshineStream/Sunshine` uses `GPL-3.0-only` (which cannot be linked into a `GPL-3.0-or-later` combined binary), while `moonlight-android` / `moonlight-common-c` are `GPL-3.0` and Desktop candidates (`dollarkillerx/NexaDesk`, `rustdesk`) are `AGPL-3.0`. Therefore, static/JNI linking of upstream GPL-3.0 / AGPL-3.0 engines remains blocked until the owner finalizes the repository-wide license and distribution boundary (`docs/phase-4/UPSTREAM_REUSE_AND_LICENSE_IMPACT_REPORT.md`).
 
 The candidate upstream projects verified on `2026-11-28` span multiple open-source and source-available license families:
 

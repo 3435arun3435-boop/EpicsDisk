@@ -54,8 +54,7 @@ class MainActivity : ComponentActivity() {
                 val next = work()
                 publishOnMain(next)
             } catch (e: Exception) {
-                val cur = coordinator.currentSnapshot()
-                publishOnMain(cur.copy(diagnostic = "Background error: ${e.message ?: e.javaClass.simpleName}"))
+                publishOnMain(coordinator.publishDiagnostic("Background error: ${e.message ?: e.javaClass.simpleName}"))
             }
         }
     }
@@ -116,8 +115,7 @@ class MainActivity : ComponentActivity() {
                 runBackground { coordinator.onNsdHostDiscovered(host) }
             },
             onDiscoveryDiagnostic = { msg ->
-                val cur = coordinator.currentSnapshot()
-                publishOnMain(cur.copy(diagnostic = msg))
+                publishOnMain(coordinator.publishDiagnostic(msg))
             },
             onDiscoveryTimeout = {
                 publishOnMain(coordinator.markDiscoveryFinished())

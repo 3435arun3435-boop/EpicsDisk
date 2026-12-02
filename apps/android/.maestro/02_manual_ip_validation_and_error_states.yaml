@@ -1,0 +1,60 @@
+appId: dev.nexadesk.client
+name: 02 - Manual IP Validation and Error States
+tags:
+  - ui-smoke
+  - offline-safe
+---
+- launchApp:
+    clearState: true
+- assertVisible:
+    id: manual_ip_input
+
+# Reject wildcard 0.0.0.0
+- tapOn:
+    id: manual_ip_input
+- inputText: "0.0.0.0"
+- tapOn:
+    id: manual_ip_probe_button
+- assertVisible:
+    id: manual_ip_error
+    text: ".*0\\.0\\.0\\.0.*"
+
+# Reject loopback 127.0.0.1
+- tapOn:
+    id: manual_ip_input
+- eraseText: 20
+- inputText: "127.0.0.1"
+- tapOn:
+    id: manual_ip_probe_button
+- assertVisible:
+    id: manual_ip_error
+    text: ".*Loopback.*"
+
+# Reject unapproved public IP 8.8.8.8
+- tapOn:
+    id: manual_ip_input
+- eraseText: 20
+- inputText: "8.8.8.8"
+- tapOn:
+    id: manual_ip_probe_button
+- assertVisible:
+    id: manual_ip_error
+    text: ".*Public IP.*"
+
+# Probe unreachable private RFC1918 IP -> honest OFFLINE state
+- tapOn:
+    id: manual_ip_input
+- eraseText: 20
+- inputText: "10.255.255.254"
+- tapOn:
+    id: manual_ip_probe_button
+- extendedWaitUntil:
+    visible:
+      id: "host_card_10.255.255.254"
+    timeout: 15000
+- assertVisible:
+    id: "host_status_10.255.255.254"
+    text: ".*OFFLINE.*"
+- assertVisible:
+    id: "host_pair_button_10.255.255.254"
+    enabled: false

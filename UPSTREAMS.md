@@ -9,3 +9,14 @@ Audited commit SHAs below were cloned unmodified into `.phase2-work/upstream/` o
 - Moonlight Android (`GPL-3.0`): https://github.com/moonlight-stream/moonlight-android — branch `master`, release `v12.2`, audited commit `b48494cb96bff23d8886c4775cc4f39a1075495d`
 - Moonlight Qt (`GPL-3.0`): https://github.com/moonlight-stream/moonlight-qt — branch `master`, tag `v6.2.0` + master, audited commit `a85f933ed0bcdefd47e70719a3b8d2f98b840897`
 - SDL / SDL3 (`Zlib`): https://github.com/libsdl-org/SDL — branch `main`, version `3.5.0` dev (`release-3.4.20` latest tag), audited commit `b21ee37bbb6eeb37b76202403b7515e787d3a24a`
+
+## Phase 4 Dev/QA Tooling & Additional Evaluated Upstreams (`2026-12-03`)
+
+See [docs/phase-4/UPSTREAM_REUSE_AND_LICENSE_IMPACT_REPORT.md](docs/phase-4/UPSTREAM_REUSE_AND_LICENSE_IMPACT_REPORT.md) for the full reuse & license gate analysis:
+
+- Addy Osmani Agent Skills (`MIT`): https://github.com/addyosmani/agent-skills — selected AI engineering skill subset installed into `.agents/skills/` (with upstream `LICENSE` preserved per skill).
+- Maestro (`Apache-2.0`): https://github.com/mobile-dev-inc/Maestro — external Android UI E2E test runner (declarative flows in `apps/android/.maestro/`; no runtime code linked).
+- WebdriverIO Tauri Service (`MIT`, `@wdio/tauri-service`): https://webdriver.io/docs/wdio-tauri-service — evaluated as Windows-only Tauri E2E dev/CI candidate (`macOS` `WKWebView` unsupported by `tauri-driver`).
+- Moonlight Common C (`GPL-3.0`, pinned `cgutman/enet` `MIT` submodule): https://github.com/moonlight-stream/moonlight-common-c — deferred JNI Option B candidate (gated on top-level GPL-3.0 license decision; never substitute system `libenet`).
+- CapSoftware `scap` (`MIT`): https://github.com/CapSoftware/scap — evaluated as raw frame-capture component only (NOT a full Desktop Mode engine; not adopted during Android Gaming sprint).
+- `hamzalgh/Virtual-Gamepad` (retired `ViGEmBus`): **REJECTED** — obsolete/unavailable and coupled to EOL `ViGEmBus`.

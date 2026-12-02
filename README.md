@@ -82,4 +82,4 @@ NexaDesk/
 
 ## Licensing status
 
-The project is intended to be open source. The final top-level license is **not yet selected** because the chosen upstream projects use different GPL-family licenses and the precise distribution/integration model must be reviewed first. See [compliance/LICENSE_POLICY.md](compliance/LICENSE_POLICY.md). No upstream source code is vendored in Phase 1.
+The project is intended to be open source. While root `Cargo.toml` sets `license = "GPL-3.0-or-later"` across the Rust workspace crates as a placeholder, the final repository-wide top-level `LICENSE` file and distribution model are **still pending explicit owner sign-off** because candidate upstreams span `GPL-3.0-only` (`Sunshine`), `GPL-3.0` (`moonlight-android` / `moonlight-common-c`), and `AGPL-3.0` (`dollarkillerx/NexaDesk` / `rustdesk`). Until resolved, GPL-3.0 upstream C/Android libraries are kept strictly across OS process/IPC boundaries (`ADR-0004`). See [compliance/LICENSE_POLICY.md](compliance/LICENSE_POLICY.md) and [docs/phase-4/UPSTREAM_REUSE_AND_LICENSE_IMPACT_REPORT.md](docs/phase-4/UPSTREAM_REUSE_AND_LICENSE_IMPACT_REPORT.md).

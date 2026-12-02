@@ -1,0 +1,27 @@
+appId: dev.nexadesk.client
+name: 04 - Pairing PIN UI Lifecycle and Rejection Error
+env:
+  HOST_IP: "10.0.2.2"
+tags:
+  - pairing-ui
+---
+- runFlow: 03_host_discovery_and_manual_probe.yaml
+
+- tapOn:
+    id: "host_pair_button_${HOST_IP}"
+- assertVisible:
+    id: pairing_pin_banner
+- assertVisible:
+    id: pairing_pin_value
+    text: "Sunshine Host Pairing PIN: \\d{4}"
+
+# Wait for pairing handshake outcome (either host approves PIN -> READY or host rejects -> ERROR)
+- extendedWaitUntil:
+    notVisible:
+      id: pairing_pin_banner
+    timeout: 95000
+- assertVisible:
+    id: topbar_session_state
+    text: ".*State: (READY|ERROR).*"
+- assertVisible:
+    id: hosts_diagnostic_text

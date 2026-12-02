@@ -1,0 +1,59 @@
+appId: dev.nexadesk.client
+name: 01 - App Launch and Tab Navigation
+tags:
+  - ui-smoke
+  - offline-safe
+---
+- launchApp:
+    clearState: true
+- assertVisible:
+    id: topbar_title
+    text: "NexaDesk Client"
+- assertVisible:
+    id: topbar_session_state
+    text: ".*State: DISCONNECTED.*"
+- assertVisible:
+    id: hosts_client_id
+- assertVisible:
+    id: hosts_empty_state
+
+# Navigate to Dashboard tab
+- tapOn:
+    id: nav_tab_dashboard
+- assertVisible:
+    id: dashboard_session_state
+    text: "Session State: DISCONNECTED"
+- assertVisible:
+    id: dashboard_start_desktop_button
+    enabled: false
+
+# Navigate to Desktop tab and verify Start/Stop cards + view-only switch
+- tapOn:
+    id: nav_tab_desktop
+- assertVisible:
+    id: desktop_start_nexadesk_button
+    enabled: false
+- assertVisible:
+    id: desktop_view_only_switch
+- assertVisible:
+    id: desktop_trackpad_surface
+
+# Navigate to Gaming tab
+- tapOn:
+    id: nav_tab_gaming
+- assertVisible:
+    id: gaming_bitrate_slider
+
+# Navigate to Gamepad tab
+- tapOn:
+    id: nav_tab_controllers
+- assertVisible:
+    id: controllers_phone_vibration_switch
+- assertVisible:
+    id: controllers_test_haptic_button
+
+# Return to Hosts tab
+- tapOn:
+    id: nav_tab_hosts
+- assertVisible:
+    id: hosts_scan_lan_button

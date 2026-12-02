@@ -37,8 +37,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import dev.nexadesk.client.controller.AndroidControllerInfo
@@ -62,7 +66,7 @@ enum class ClientTab(val label: String) {
     CONTROLLERS("Gamepad")
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalComposeUiApi::class)
 @Composable
 fun NexaDeskClientApp(
     snapshot: GamingUiSnapshot,
@@ -98,23 +102,25 @@ fun NexaDeskClientApp(
     var deadzone by remember { mutableFloatStateOf(0.08f) }
 
     Scaffold(
+        modifier = Modifier.semantics { testTagsAsResourceId = true },
         topBar = {
             TopAppBar(
                 title = {
                     Column {
-                        Text("NexaDesk Client", fontWeight = FontWeight.SemiBold)
+                        Text("NexaDesk Client", fontWeight = FontWeight.SemiBold, modifier = Modifier.testTag("topbar_title"))
                         Text(
                             "State: ${snapshot.sessionState.name}" +
                                 (snapshot.lastMeasuredRttMs?.let { " | ${it} ms" } ?: ""),
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.testTag("topbar_session_state")
                         )
                     }
                 },
                 actions = {
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 12.dp)) {
                         Text("Dark", style = MaterialTheme.typography.labelSmall)
-                        Switch(checked = darkTheme, onCheckedChange = onToggleTheme)
+                        Switch(checked = darkTheme, onCheckedChange = onToggleTheme, modifier = Modifier.testTag("topbar_theme_switch"))
                     }
                 }
             )
@@ -126,7 +132,8 @@ fun NexaDeskClientApp(
                         selected = selectedTab == index,
                         onClick = { selectedTab = index },
                         icon = {},
-                        label = { Text(tab.label) }
+                        label = { Text(tab.label) },
+                        modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
                     )
                 }
             }
@@ -137,16 +144,22 @@ fun NexaDeskClientApp(
                 .fillMaxSize()
                 .padding(padding)
                 .padding(16.dp)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .testTag("main_content_scroll"),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             snapshot.activePinChallenge?.let { activePin ->
                 Card(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().testTag("pairing_pin_banner"),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
                 ) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text("Sunshine Host Pairing PIN: $activePin", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text(
+                            "Sunshine Host Pairing PIN: $activePin",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.testTag("pairing_pin_value")
+                        )
                         Text(
                             "Enter this 4-digit PIN inside Sunshine Web UI (https://localhost:47990/pin) on your Windows host to approve pairing.",
                             style = MaterialTheme.typography.bodySmall
@@ -162,16 +175,17 @@ fun NexaDeskClientApp(
                             Text("LAN & Trusted VPN Host Discovery", style = MaterialTheme.typography.titleMedium)
                             Text(
                                 "Client ID: ${snapshot.clientUniqueIdHex} | Storage: AndroidKeyStore AES-GCM",
-                                style = MaterialTheme.typography.labelSmall
+                                style = MaterialTheme.typography.labelSmall,
+                                modifier = Modifier.testTag("hosts_client_id")
                             )
                             Button(
                                 enabled = !snapshot.scanningLan,
                                 onClick = onStartNsdScan,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.fillMaxWidth().testTag("hosts_scan_lan_button")
                             ) {
                                 Text(if (snapshot.scanningLan) "Scanning LAN (_nvstream._tcp)..." else "Scan LAN Hosts (_nvstream._tcp)")
                             }
-                            Text(snapshot.diagnostic, style = MaterialTheme.typography.bodySmall)
+                            Text(snapshot.diagnostic, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("hosts_diagnostic_text"))
                         }
                     }
 
@@ -186,10 +200,10 @@ fun NexaDeskClientApp(
                                 },
                                 label = { Text("Private LAN / Tailscale IP (e.g. 10.227.248.12)") },
                                 singleLine = true,
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.fillMaxWidth().testTag("manual_ip_input")
                             )
                             manualError?.let {
-                                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("manual_ip_error"))
                             }
                             OutlinedButton(
                                 onClick = {
@@ -198,7 +212,7 @@ fun NexaDeskClientApp(
                                         is HostAddressValidation.Invalid -> manualError = v.reason
                                     }
                                 },
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.fillMaxWidth().testTag("manual_ip_probe_button")
                             ) {
                                 Text("Validate & Probe /serverinfo")
                             }
@@ -208,39 +222,52 @@ fun NexaDeskClientApp(
                     if (snapshot.hosts.isEmpty()) {
                         Text(
                             "No hosts discovered or saved yet. Scan LAN or enter your Windows Host IP above.",
-                            style = MaterialTheme.typography.bodySmall
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.testTag("hosts_empty_state")
                         )
                     } else {
                         snapshot.hosts.forEach { host ->
                             val isSelected = host.hostId == snapshot.selectedHostId
-                            Card(modifier = Modifier.fillMaxWidth()) {
+                            Card(modifier = Modifier.fillMaxWidth().testTag("host_card_${host.ipAddress}")) {
                                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
                                         "${host.displayName} (${host.ipAddress}:${host.port})" + if (isSelected) " [Selected]" else "",
-                                        fontWeight = FontWeight.Medium
+                                        fontWeight = FontWeight.Medium,
+                                        modifier = Modifier.testTag("host_title_${host.ipAddress}")
                                     )
                                     Text(
                                         "Status: ${host.onlineState.name}" +
                                             (host.lastLatencyMs?.let { " ($it ms)" } ?: "") +
                                             " | Paired: ${host.isPaired}",
-                                        style = MaterialTheme.typography.bodySmall
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.testTag("host_status_${host.ipAddress}")
                                     )
                                     Text("TLS SHA-256: ${host.hostFingerprintSha256}", style = MaterialTheme.typography.labelSmall)
                                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        OutlinedButton(onClick = { onSelectHost(host.hostId); onProbeHost(host) }) {
+                                        OutlinedButton(
+                                            onClick = { onSelectHost(host.hostId); onProbeHost(host) },
+                                            modifier = Modifier.testTag("host_probe_button_${host.ipAddress}")
+                                        ) {
                                             Text("Probe")
                                         }
                                         if (host.isPaired) {
-                                            Button(onClick = { onSelectHost(host.hostId); onConnectTrustedHost(host.hostId) }) {
+                                            Button(
+                                                onClick = { onSelectHost(host.hostId); onConnectTrustedHost(host.hostId) },
+                                                modifier = Modifier.testTag("host_connect_button_${host.ipAddress}")
+                                            ) {
                                                 Text("Connect")
                                             }
-                                            OutlinedButton(onClick = { onUnpairHost(host.hostId) }) {
+                                            OutlinedButton(
+                                                onClick = { onUnpairHost(host.hostId) },
+                                                modifier = Modifier.testTag("host_revoke_button_${host.ipAddress}")
+                                            ) {
                                                 Text("Revoke")
                                             }
                                         } else {
                                             Button(
                                                 enabled = !snapshot.pairingInProgress && host.onlineState != HostOnlineState.OFFLINE,
-                                                onClick = { onSelectHost(host.hostId); onPairHost(host) }
+                                                onClick = { onSelectHost(host.hostId); onPairHost(host) },
+                                                modifier = Modifier.testTag("host_pair_button_${host.ipAddress}")
                                             ) {
                                                 Text("Generate PIN & Pair")
                                             }
@@ -256,18 +283,25 @@ fun NexaDeskClientApp(
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Session & Host Dashboard", style = MaterialTheme.typography.titleMedium)
-                            Text("Session State: ${snapshot.sessionState.name}")
-                            Text("Host State: ${snapshot.liveHostState.ifBlank { "Unknown (connect to sync)" }} | Current App ID: ${snapshot.liveCurrentGameId}")
+                            Text("Session State: ${snapshot.sessionState.name}", modifier = Modifier.testTag("dashboard_session_state"))
+                            Text(
+                                "Host State: ${snapshot.liveHostState.ifBlank { "Unknown (connect to sync)" }} | Current App ID: ${snapshot.liveCurrentGameId}",
+                                modifier = Modifier.testTag("dashboard_host_state")
+                            )
                             Text(
                                 "Native Moonlight Engine: " + if (snapshot.moonlightEngine.installed) {
                                     "${snapshot.moonlightEngine.packageName} (${snapshot.moonlightEngine.versionName ?: "installed"})"
                                 } else {
                                     "NOT INSTALLED (install GPL-3.0 Moonlight Android APK for native stream playback)"
                                 },
-                                style = MaterialTheme.typography.bodySmall
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.testTag("dashboard_moonlight_status")
                             )
-                            Text("Permissions: view=${snapshot.permissions.view}, input=${snapshot.permissions.input}, audio=${snapshot.permissions.audio}")
-                            Text(snapshot.diagnostic, style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                "Permissions: view=${snapshot.permissions.view}, input=${snapshot.permissions.input}, audio=${snapshot.permissions.audio}",
+                                modifier = Modifier.testTag("dashboard_permissions")
+                            )
+                            Text(snapshot.diagnostic, style = MaterialTheme.typography.bodySmall, modifier = Modifier.testTag("dashboard_diagnostic_text"))
 
                             if (snapshot.apps.isNotEmpty()) {
                                 Text("Host Sunshine Apps (/applist):", style = MaterialTheme.typography.titleSmall)
@@ -275,7 +309,8 @@ fun NexaDeskClientApp(
                                     FilterChip(
                                         selected = snapshot.selectedAppId == app.id,
                                         onClick = { onSelectApp(app.id) },
-                                        label = { Text("${app.title} (#${app.id})") }
+                                        label = { Text("${app.title} (#${app.id})") },
+                                        modifier = Modifier.testTag("dashboard_app_chip_${app.id}")
                                     )
                                 }
                             }
@@ -283,27 +318,36 @@ fun NexaDeskClientApp(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(
                                     enabled = snapshot.sessionState == ClientSessionState.READY,
-                                    onClick = { onRequestMode(EngineMode.GAMING) }
+                                    onClick = { onRequestMode(EngineMode.GAMING) },
+                                    modifier = Modifier.testTag("dashboard_start_gaming_button")
                                 ) { Text("Start Gaming") }
                                 OutlinedButton(
                                     enabled = false,
-                                    onClick = { onRequestMode(EngineMode.DESKTOP) }
+                                    onClick = { onRequestMode(EngineMode.DESKTOP) },
+                                    modifier = Modifier.testTag("dashboard_start_desktop_button")
                                 ) { Text("Desktop (Gated)") }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 if (snapshot.selectedHostId != null &&
                                     (snapshot.sessionState == ClientSessionState.STARTING_GAMING || snapshot.sessionState == ClientSessionState.RECONNECTING)
                                 ) {
-                                    OutlinedButton(onClick = { onPollStreamStatus(snapshot.selectedHostId) }) {
+                                    OutlinedButton(
+                                        onClick = { onPollStreamStatus(snapshot.selectedHostId) },
+                                        modifier = Modifier.testTag("dashboard_sync_status_button")
+                                    ) {
                                         Text("Sync Host Status")
                                     }
                                 }
                                 OutlinedButton(
                                     enabled = snapshot.sessionState == ClientSessionState.GAMING_ACTIVE ||
                                         snapshot.sessionState == ClientSessionState.STARTING_GAMING,
-                                    onClick = onStopMode
+                                    onClick = onStopMode,
+                                    modifier = Modifier.testTag("dashboard_stop_stream_button")
                                 ) { Text("Stop Stream") }
-                                OutlinedButton(onClick = onDisconnectHost) {
+                                OutlinedButton(
+                                    onClick = onDisconnectHost,
+                                    modifier = Modifier.testTag("dashboard_disconnect_button")
+                                ) {
                                     Text("Disconnect & Clear")
                                 }
                             }
@@ -319,7 +363,7 @@ fun NexaDeskClientApp(
                     val canStop  = isDesktopRunning || isDesktopStarting
 
                     Card(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().testTag("desktop_session_card"),
                         colors = CardDefaults.cardColors(
                             containerColor = when {
                                 isDesktopRunning  -> MaterialTheme.colorScheme.primaryContainer
@@ -350,14 +394,14 @@ fun NexaDeskClientApp(
                                 Button(
                                     enabled = canStart,
                                     onClick = onStartNexaDesk,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f).testTag("desktop_start_nexadesk_button")
                                 ) {
                                     Text("▶  Start NexaDesk", fontWeight = FontWeight.SemiBold)
                                 }
                                 OutlinedButton(
                                     enabled = canStop,
                                     onClick = onStopNexaDesk,
-                                    modifier = Modifier.weight(1f)
+                                    modifier = Modifier.weight(1f).testTag("desktop_stop_nexadesk_button")
                                 ) {
                                     Text("■  Stop NexaDesk", fontWeight = FontWeight.SemiBold)
                                 }
@@ -366,7 +410,8 @@ fun NexaDeskClientApp(
                                 Text(
                                     snapshot.diagnostic,
                                     style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("desktop_diagnostic_text")
                                 )
                             }
                         }
@@ -395,12 +440,17 @@ fun NexaDeskClientApp(
                             }
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("View-Only Lockdown", modifier = Modifier.weight(1f))
-                                Switch(checked = !snapshot.permissions.input, onCheckedChange = onToggleViewOnly)
+                                Switch(
+                                    checked = !snapshot.permissions.input,
+                                    onCheckedChange = onToggleViewOnly,
+                                    modifier = Modifier.testTag("desktop_view_only_switch")
+                                )
                             }
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(180.dp)
+                                    .testTag("desktop_trackpad_surface")
                                     .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(10.dp))
                                     .pointerInput(pointerMode, snapshot.permissions.input) {
                                         detectTapGestures(onTap = {
@@ -437,9 +487,13 @@ fun NexaDeskClientApp(
                                             }
                                         )
                                     },
-                                contentAlignment = Alignment.Center
+                            contentAlignment = Alignment.Center
                             ) {
-                                Text(lastInputTrace.ifBlank { "Trackpad Surface (Tap = Left Click, Drag = Steer)" }, style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    lastInputTrace.ifBlank { "Trackpad Surface (Tap = Left Click, Drag = Steer)" },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.testTag("desktop_input_trace")
+                                )
                             }
                         }
                     }
@@ -462,7 +516,8 @@ fun NexaDeskClientApp(
                             Slider(
                                 value = snapshot.quality.bitrateKbps.toFloat(),
                                 onValueChange = { onUpdateQuality(snapshot.quality.copy(bitrateKbps = it.toInt())) },
-                                valueRange = 4000f..20000f
+                                valueRange = 4000f..20000f,
+                                modifier = Modifier.testTag("gaming_bitrate_slider")
                             )
                             Text("Open-Source Notices:", style = MaterialTheme.typography.titleSmall)
                             Text(AndroidMoonlightLauncher.UPSTREAM_LICENSES_NOTICE, style = MaterialTheme.typography.labelSmall)
@@ -485,14 +540,21 @@ fun NexaDeskClientApp(
                             )
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text("Opt-In Phone Vibration Fallback (Separate from Controller Rumble)", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-                                Switch(checked = snapshot.allowPhoneVibrationFallback, onCheckedChange = onTogglePhoneVibration)
+                                Switch(
+                                    checked = snapshot.allowPhoneVibrationFallback,
+                                    onCheckedChange = onTogglePhoneVibration,
+                                    modifier = Modifier.testTag("controllers_phone_vibration_switch")
+                                )
                             }
                             if (lastHapticStatus.isNotBlank()) {
                                 Text(lastHapticStatus, style = MaterialTheme.typography.labelSmall)
                             }
                             if (snapshot.controllers.isEmpty()) {
                                 Text("No external USB OTG or Bluetooth gamepad detected on Android InputManager.", style = MaterialTheme.typography.bodySmall)
-                                OutlinedButton(onClick = { onTestControllerHaptic(null) }) {
+                                OutlinedButton(
+                                    onClick = { onTestControllerHaptic(null) },
+                                    modifier = Modifier.testTag("controllers_test_haptic_button")
+                                ) {
                                     Text("Test Phone Fallback Haptic Honesty")
                                 }
                             } else {
@@ -501,7 +563,10 @@ fun NexaDeskClientApp(
                                         Column(Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                             Text("${pad.displayName} [${pad.family} / ${pad.transport}]", fontWeight = FontWeight.Medium)
                                             Text("VID: 0x%04x PID: 0x%04x | HW Rumble: ${pad.hasHardwareRumble} | Trigger Rumble: ${pad.hasTriggerRumble}".format(pad.vendorId, pad.productId), style = MaterialTheme.typography.labelSmall)
-                                            OutlinedButton(onClick = { onTestControllerHaptic(pad) }) {
+                                            OutlinedButton(
+                                                onClick = { onTestControllerHaptic(pad) },
+                                                modifier = Modifier.testTag("controllers_test_haptic_button")
+                                            ) {
                                                 Text("Test Haptic Pulse")
                                             }
                                         }

@@ -2,6 +2,7 @@ package dev.nexadesk.client.model
 
 sealed class SessionEvent {
     data object BeginDiscovery : SessionEvent()
+    data class EndDiscovery(val restoreReady: Boolean) : SessionEvent()
     data object BeginPairing : SessionEvent()
     data object HostConnected : SessionEvent()
     data object BeginAuthentication : SessionEvent()
@@ -57,6 +58,14 @@ class SessionStateMachine {
                     return Result.failure(IllegalStateException("Cannot discover from $state"))
                 }
                 state = ClientSessionState.DISCOVERING
+                lastError = null
+            }
+
+            is SessionEvent.EndDiscovery -> {
+                if (state != ClientSessionState.DISCOVERING) {
+                    return Result.failure(IllegalStateException("Cannot end discovery from $state"))
+                }
+                state = if (event.restoreReady) ClientSessionState.READY else ClientSessionState.DISCONNECTED
                 lastError = null
             }
 

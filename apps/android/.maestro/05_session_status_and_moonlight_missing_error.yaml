@@ -1,0 +1,33 @@
+appId: dev.nexadesk.client
+name: 05 - Session Status Dashboard and Honest Moonlight Gating
+env:
+  HOST_IP: "10.0.2.2"
+tags:
+  - session-ui
+---
+# Precondition: host is paired and sessionState == READY
+- launchApp:
+    clearState: false
+- tapOn:
+    id: nav_tab_dashboard
+- assertVisible:
+    id: dashboard_session_state
+    text: "Session State: READY"
+- assertVisible:
+    id: dashboard_moonlight_status
+- assertVisible:
+    id: dashboard_start_desktop_button
+    enabled: false
+- assertVisible:
+    id: dashboard_start_gaming_button
+    enabled: true
+
+# Note: If Moonlight APK is not installed, tapping Start Gaming must keep READY honestly;
+# if installed, ShortcutTrampoline Intent is dispatched and state becomes STARTING_GAMING/GAMING_ACTIVE.
+- tapOn:
+    id: dashboard_start_gaming_button
+- assertVisible:
+    id: dashboard_diagnostic_text
+- assertVisible:
+    id: dashboard_session_state
+    text: "Session State: (READY|STARTING_GAMING|GAMING_ACTIVE)"

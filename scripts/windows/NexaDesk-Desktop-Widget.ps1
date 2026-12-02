@@ -82,44 +82,40 @@ $Form.Height          = 190
 $Form.TopMost         = $true
 $Form.StartPosition   = [System.Windows.Forms.FormStartPosition]::Manual
 $Form.Location        = New-Object System.Drawing.Point(40, 200)
-$Form.ShowInTaskbar   = $false
+$Form.ShowInTaskbar   = $true
+$Form.MinimizeBox     = $true
 $Form.Opacity         = 0.96
 
-# ── Rounded-corner effect (Windows 11 DWM) ────────────────────────────────────
+# ── Rounded-corner effect (Windows 11 DWM) + native drag helper ───────────────
 try {
     Add-Type @"
 using System;
 using System.Runtime.InteropServices;
-public class DwmHelper {
+public class NexaWidgetWin32 {
     [DllImport("dwmapi.dll")]
     public static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
+    [DllImport("user32.dll")]
+    public static extern bool ReleaseCapture();
+    [DllImport("user32.dll")]
+    public static extern IntPtr SendMessage(IntPtr hWnd, int Msg, int wParam, int lParam);
 }
 "@
     $rounded = 2   # DWMWCP_ROUND
-    [DwmHelper]::DwmSetWindowAttribute($Form.Handle, 33, [ref]$rounded, 4) | Out-Null
+    [NexaWidgetWin32]::DwmSetWindowAttribute($Form.Handle, 33, [ref]$rounded, 4) | Out-Null
 } catch { }
 
-# Allow dragging by clicking background ────────────────────────────────────────
-$script:Dragging    = $false
-$script:DragOffset  = [System.Drawing.Point]::Empty
-
-$Form.Add_MouseDown({
-    param($s,$e)
+# Allow dragging by clicking title bar, status panel, or background ───────────
+$DragHandler = {
+    param($s, $e)
     if ($e.Button -eq [System.Windows.Forms.MouseButtons]::Left) {
-        $script:Dragging   = $true
-        $script:DragOffset = $e.Location
+        try {
+            [NexaWidgetWin32]::ReleaseCapture() | Out-Null
+            [NexaWidgetWin32]::SendMessage($Form.Handle, 0x00A1, 0x0002, 0) | Out-Null
+        } catch { }
     }
-})
-$Form.Add_MouseMove({
-    param($s,$e)
-    if ($script:Dragging) {
-        $Form.Location = New-Object System.Drawing.Point(
-            ($Form.Left + $e.X - $script:DragOffset.X),
-            ($Form.Top  + $e.Y - $script:DragOffset.Y)
-        )
-    }
-})
-$Form.Add_MouseUp({ $script:Dragging = $false })
+}
+
+$Form.Add_MouseDown($DragHandler)
 
 # ── Title bar ──────────────────────────────────────────────────────────────────
 $LblTitle = New-Object System.Windows.Forms.Label
@@ -127,10 +123,22 @@ $LblTitle.Text      = "  NexaDesk"
 $LblTitle.Font      = New-Object System.Drawing.Font("Segoe UI", 10, [System.Drawing.FontStyle]::Bold)
 $LblTitle.ForeColor = $ColorText
 $LblTitle.BackColor = $ColorBg
-$LblTitle.SetBounds(0, 0, 180, 30)
-$LblTitle.Add_MouseDown({ $Form.OnMouseDown($_[1]) })
-$LblTitle.Add_MouseMove({ $Form.OnMouseMove($_[1]) })
-$LblTitle.Add_MouseUp({ $Form.OnMouseUp($_[1]) })
+$LblTitle.Cursor    = [System.Windows.Forms.Cursors]::SizeAll
+$LblTitle.SetBounds(0, 0, 160, 30)
+$LblTitle.Add_MouseDown($DragHandler)
+
+# Minimize (─) button ──────────────────────────────────────────────────────────
+$BtnMin = New-Object System.Windows.Forms.Button
+$BtnMin.Text      = "─"
+$BtnMin.Font      = New-Object System.Drawing.Font("Segoe UI", 10, [System.Drawing.FontStyle]::Regular)
+$BtnMin.ForeColor = $ColorSubText
+$BtnMin.BackColor = $ColorBg
+$BtnMin.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
+$BtnMin.FlatAppearance.BorderSize = 0
+$BtnMin.FlatAppearance.MouseOverBackColor = $ColorCard
+$BtnMin.Cursor    = [System.Windows.Forms.Cursors]::Hand
+$BtnMin.SetBounds(160, 0, 30, 30)
+$BtnMin.Add_Click({ $Form.WindowState = [System.Windows.Forms.FormWindowState]::Minimized })
 
 # Close (×) button ─────────────────────────────────────────────────────────────
 $BtnClose = New-Object System.Windows.Forms.Button
@@ -140,6 +148,8 @@ $BtnClose.ForeColor = $ColorSubText
 $BtnClose.BackColor = $ColorBg
 $BtnClose.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
 $BtnClose.FlatAppearance.BorderSize = 0
+$BtnClose.FlatAppearance.MouseOverBackColor = $ColorStop
+$BtnClose.Cursor    = [System.Windows.Forms.Cursors]::Hand
 $BtnClose.SetBounds(190, 0, 30, 30)
 $BtnClose.Add_Click({ $Form.Close() })
 
@@ -147,18 +157,21 @@ $BtnClose.Add_Click({ $Form.Close() })
 $PnlStatus = New-Object System.Windows.Forms.Panel
 $PnlStatus.BackColor = $ColorCard
 $PnlStatus.SetBounds(10, 34, 200, 36)
+$PnlStatus.Add_MouseDown($DragHandler)
 
 $LblDot = New-Object System.Windows.Forms.Label
 $LblDot.Text      = "●"
 $LblDot.Font      = New-Object System.Drawing.Font("Segoe UI", 10)
 $LblDot.ForeColor = $ColorIdle
 $LblDot.SetBounds(8, 8, 20, 20)
+$LblDot.Add_MouseDown($DragHandler)
 
 $LblStatus = New-Object System.Windows.Forms.Label
 $LblStatus.Text      = "Checking..."
 $LblStatus.Font      = New-Object System.Drawing.Font("Segoe UI", 9)
 $LblStatus.ForeColor = $ColorSubText
 $LblStatus.SetBounds(28, 9, 165, 18)
+$LblStatus.Add_MouseDown($DragHandler)
 
 $PnlStatus.Controls.AddRange(@($LblDot, $LblStatus))
 
@@ -239,7 +252,7 @@ $Timer.Add_Tick({ Update-StatusDisplay })
 $Timer.Start()
 
 # ── Add controls ──────────────────────────────────────────────────────────────
-$Form.Controls.AddRange(@($LblTitle, $BtnClose, $PnlStatus, $BtnStart, $BtnStop))
+$Form.Controls.AddRange(@($LblTitle, $BtnMin, $BtnClose, $PnlStatus, $BtnStart, $BtnStop))
 
 # ── Draw border on paint ──────────────────────────────────────────────────────
 $Form.Add_Paint({

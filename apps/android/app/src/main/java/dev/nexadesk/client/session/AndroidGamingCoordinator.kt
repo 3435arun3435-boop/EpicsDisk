@@ -57,12 +57,16 @@ data class GamingUiSnapshot(
 class AndroidGamingCoordinator(
     private val vault: PersistentKeystoreVault,
     transport: SunshineHttpTransport,
-    private val streamLauncher: GamingStreamLauncher
+    private val streamLauncher: GamingStreamLauncher,
+    private val streamPollMaxAttempts: Int = 5,
+    private val streamPollIntervalMs: Long = 500L,
+    private val revertToReadyOnPollTimeout: Boolean = false
 ) {
     private val protocol = SunshineProtocolClient(transport)
     private val stateMachine = SessionStateMachine()
     private val identity: ClientIdentityMaterial = vault.getOrCreateClientIdentity()
     private val lock = Any()
+    private var discoveryPreState: ClientSessionState? = null
 
     private var state = GamingUiSnapshot(
         trustedHosts = vault.listTrustedHosts(),
@@ -123,27 +127,38 @@ class AndroidGamingCoordinator(
     }
 
     fun markDiscoveryStarted(): GamingUiSnapshot = synchronized(lock) {
-        stateMachine.apply(SessionEvent.BeginDiscovery)
+        if (stateMachine.state != ClientSessionState.DISCOVERING) {
+            discoveryPreState = stateMachine.state
+        }
+        val res = stateMachine.apply(SessionEvent.BeginDiscovery)
         state = state.copy(
             sessionState = stateMachine.state,
-            scanningLan = true,
-            diagnostic = "Scanning LAN (_nvstream._tcp.) for Sunshine hosts..."
+            scanningLan = res.isSuccess,
+            diagnostic = if (res.isSuccess) {
+                "Scanning LAN (_nvstream._tcp.) for Sunshine hosts..."
+            } else {
+                res.exceptionOrNull()?.message ?: state.diagnostic
+            }
         )
         state
     }
 
     fun markDiscoveryFinished(diagnostic: String? = null): GamingUiSnapshot = synchronized(lock) {
-        // Restore READY state if discovery stranded us in DISCOVERING while already authenticated.
-        if (stateMachine.state == dev.nexadesk.client.model.ClientSessionState.DISCOVERING &&
-            state.trustedHosts.isNotEmpty()
-        ) {
-            stateMachine.apply(SessionEvent.AuthenticatedReady)
+        if (stateMachine.state == ClientSessionState.DISCOVERING) {
+            val restoreReady = discoveryPreState == ClientSessionState.READY
+            stateMachine.apply(SessionEvent.EndDiscovery(restoreReady = restoreReady))
         }
+        discoveryPreState = null
         state = state.copy(
             sessionState = stateMachine.state,
             scanningLan = false,
             diagnostic = diagnostic ?: state.diagnostic
         )
+        state
+    }
+
+    fun publishDiagnostic(diagnostic: String): GamingUiSnapshot = synchronized(lock) {
+        state = state.copy(diagnostic = diagnostic)
         state
     }
 
@@ -349,14 +364,28 @@ class AndroidGamingCoordinator(
             is HostControlOutcome.Synced -> synchronized(lock) {
                 if (stateMachine.state == ClientSessionState.RECONNECTING) {
                     val restoredMode = if (sync.serverInfo.isStreamingActive) EngineMode.GAMING else null
-                    stateMachine.apply(SessionEvent.ReconnectSucceeded(restoredMode))
+                    val res = stateMachine.apply(SessionEvent.ReconnectSucceeded(restoredMode))
+                    if (res.isFailure) {
+                        state = state.copy(
+                            sessionState = stateMachine.state,
+                            diagnostic = "Reconnect transition failed: ${res.exceptionOrNull()?.message}"
+                        )
+                        return@synchronized state
+                    }
                 } else if (stateMachine.state != ClientSessionState.READY &&
                     stateMachine.state != ClientSessionState.GAMING_ACTIVE &&
                     stateMachine.state != ClientSessionState.STARTING_GAMING
                 ) {
-                    stateMachine.apply(SessionEvent.HostConnected)
-                    stateMachine.apply(SessionEvent.BeginAuthentication)
-                    stateMachine.apply(SessionEvent.AuthenticatedReady)
+                    val c = stateMachine.apply(SessionEvent.HostConnected)
+                    val a = if (c.isSuccess) stateMachine.apply(SessionEvent.BeginAuthentication) else c
+                    val r = if (a.isSuccess) stateMachine.apply(SessionEvent.AuthenticatedReady) else a
+                    if (r.isFailure) {
+                        state = state.copy(
+                            sessionState = stateMachine.state,
+                            diagnostic = "Host reachable, but session cannot transition from ${stateMachine.state}: ${r.exceptionOrNull()?.message}"
+                        )
+                        return@synchronized state
+                    }
                 }
 
                 if (sync.serverInfo.isStreamingActive && stateMachine.state == ClientSessionState.STARTING_GAMING) {
@@ -387,6 +416,8 @@ class AndroidGamingCoordinator(
                 } else {
                     sync.apps.firstOrNull()?.id
                 }
+                val baseDiag = "Authenticated TLS session ready (${sync.rttMs} ms, ${sync.apps.size} host apps)."
+                val fullDiag = if (sync.appsWarning != null) "$baseDiag ${sync.appsWarning}" else baseDiag
                 state = state.copy(
                     sessionState = stateMachine.state,
                     hosts = HostAddressValidator.mergeHostList(state.hosts, updatedHost),
@@ -397,7 +428,7 @@ class AndroidGamingCoordinator(
                     lastMeasuredRttMs = sync.rttMs,
                     liveHostState = sync.serverInfo.state,
                     liveCurrentGameId = sync.serverInfo.currentGameId,
-                    diagnostic = "Authenticated TLS session ready (${sync.rttMs} ms, ${sync.apps.size} host apps)."
+                    diagnostic = fullDiag
                 )
                 state
             }
@@ -469,23 +500,67 @@ class AndroidGamingCoordinator(
                         diagnostic = "Native Moonlight (${launch.targetPackage}) launched; polling host /serverinfo for live active stream..."
                     )
                 }
-                pollHostStreamActivation(trusted.hostId)
+                pollHostStreamActivation(
+                    hostId = trusted.hostId,
+                    maxAttempts = streamPollMaxAttempts,
+                    intervalMs = streamPollIntervalMs,
+                    revertOnTimeout = revertToReadyOnPollTimeout
+                )
             }
         }
     }
 
     /**
-     * Queries live host `/serverinfo` over TLS. Never sets `GAMING_ACTIVE` unless host confirms stream active.
+     * Queries live host `/serverinfo` over TLS using bounded retries.
+     * Never sets `GAMING_ACTIVE` unless the live host confirms an active stream.
      */
-    fun pollHostStreamActivation(hostId: String): GamingUiSnapshot {
-        val synced = connectAndSyncTrustedHost(hostId)
-        synchronized(lock) {
-            if (stateMachine.state == ClientSessionState.STARTING_GAMING && !synced.liveHostState.endsWith("_BUSY", ignoreCase = true) && synced.liveCurrentGameId == 0) {
-                state = state.copy(
-                    diagnostic = "Moonlight opened; waiting for host RTSP confirmation (host state=${synced.liveHostState.ifBlank { "FREE" }})."
-                )
+    fun pollHostStreamActivation(
+        hostId: String,
+        maxAttempts: Int = 1,
+        intervalMs: Long = 0L,
+        revertOnTimeout: Boolean = false
+    ): GamingUiSnapshot {
+        val attempts = maxAttempts.coerceAtLeast(1)
+        var latest = currentSnapshot()
+        for (attempt in 1..attempts) {
+            latest = connectAndSyncTrustedHost(hostId)
+            if (latest.sessionState == ClientSessionState.GAMING_ACTIVE) {
+                return latest
             }
-            return state
+            if (latest.sessionState != ClientSessionState.STARTING_GAMING) {
+                // Propagate RECONNECTING / ERROR / READY diagnostics honestly without overwriting.
+                return latest
+            }
+            if (attempt < attempts && intervalMs > 0L) {
+                try {
+                    Thread.sleep(intervalMs)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    break
+                }
+            }
+        }
+
+        return synchronized(lock) {
+            if (stateMachine.state == ClientSessionState.STARTING_GAMING &&
+                !state.liveHostState.endsWith("_BUSY", ignoreCase = true) &&
+                state.liveCurrentGameId == 0
+            ) {
+                val hostStateLabel = state.liveHostState.ifBlank { "FREE" }
+                if (revertOnTimeout) {
+                    stateMachine.apply(SessionEvent.ExplicitCancel)
+                    state = state.copy(
+                        sessionState = stateMachine.state,
+                        activeStreamPackage = null,
+                        diagnostic = "Stream confirmation timeout after $attempts checks (host=$hostStateLabel); returned to READY."
+                    )
+                } else {
+                    state = state.copy(
+                        diagnostic = "Moonlight opened; waiting for host RTSP confirmation ($attempts checks, host state=$hostStateLabel). Tap Sync Host Status or Stop Stream."
+                    )
+                }
+            }
+            state
         }
     }
 

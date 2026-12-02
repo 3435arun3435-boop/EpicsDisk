@@ -1,0 +1,30 @@
+appId: dev.nexadesk.client
+name: 03 - LAN Discovery Scan and Manual Host Probe
+env:
+  HOST_IP: "10.0.2.2"
+tags:
+  - host-probe
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    id: hosts_scan_lan_button
+- assertVisible:
+    id: hosts_diagnostic_text
+
+# Validate and probe configured host IP (e.g. emulator mock server at 10.0.2.2)
+- tapOn:
+    id: manual_ip_input
+- inputText: "${HOST_IP}"
+- tapOn:
+    id: manual_ip_probe_button
+- extendedWaitUntil:
+    visible:
+      id: "host_card_${HOST_IP}"
+    timeout: 15000
+- assertVisible:
+    id: "host_status_${HOST_IP}"
+    text: ".*ONLINE.*"
+- assertVisible:
+    id: "host_pair_button_${HOST_IP}"
+    enabled: true

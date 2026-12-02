@@ -71,7 +71,8 @@ sealed class HostControlOutcome {
     data class Synced(
         val serverInfo: SunshineServerInfo,
         val apps: List<SunshineAppEntry>,
-        val rttMs: Long
+        val rttMs: Long,
+        val appsWarning: String? = null
     ) : HostControlOutcome()
     data class Failed(val reason: String, val isAuthOrCertFailure: Boolean = false) : HostControlOutcome()
 }
@@ -101,9 +102,15 @@ object SunshineXmlParser {
         return nodes.item(0)?.textContent?.trim()
     }
 
+    private fun parseStatusCodeAttr(root: Element): Int {
+        val raw = root.getAttribute("status_code").trim()
+        if (raw.isEmpty()) return 200
+        return raw.toIntOrNull() ?: -1
+    }
+
     fun parseRootStatusCode(xml: String): Int {
         val root = parseRootElement(xml) ?: return -1
-        return root.getAttribute("status_code").toIntOrNull() ?: 200
+        return parseStatusCodeAttr(root)
     }
 
     fun parseXmlString(xml: String, tagName: String): String? {
@@ -113,7 +120,7 @@ object SunshineXmlParser {
 
     fun parseServerInfo(xml: String): SunshineServerInfo? {
         val root = parseRootElement(xml) ?: return null
-        val statusCode = root.getAttribute("status_code").toIntOrNull() ?: 200
+        val statusCode = parseStatusCodeAttr(root)
         if (statusCode != 200) return null
 
         val uniqueId = getTagText(root, "uniqueid")?.takeIf { it.isNotEmpty() } ?: return null
@@ -145,7 +152,7 @@ object SunshineXmlParser {
 
     fun parseAppList(xml: String): List<SunshineAppEntry> {
         val root = parseRootElement(xml) ?: return emptyList()
-        val statusCode = root.getAttribute("status_code").toIntOrNull() ?: 200
+        val statusCode = parseStatusCodeAttr(root)
         if (statusCode != 200) return emptyList()
 
         val apps = root.getElementsByTagName("App")
@@ -409,7 +416,11 @@ class SunshineProtocolClient(
                 unpairHttpFallback(ip, httpPort, uniqueId)
                 return GameStreamPairOutcome.NetworkError("Missing challengeresponse from host.")
             }
-        val decServerResp = SunshineCrypto.aesEcbZeroPadDecrypt(SunshineCrypto.hexToBytes(challengeRespHex), aesKey)
+        val challengeBytes = runCatching { SunshineCrypto.hexToBytes(challengeRespHex) }.getOrElse { err ->
+            unpairHttpFallback(ip, httpPort, uniqueId)
+            return GameStreamPairOutcome.NetworkError("Malformed challengeresponse hex from host: ${err.message}")
+        }
+        val decServerResp = SunshineCrypto.aesEcbZeroPadDecrypt(challengeBytes, aesKey)
         val hashLen = SunshineCrypto.hashLengthByServerMajor(majorVersion)
         if (decServerResp.size < hashLen + 16) {
             unpairHttpFallback(ip, httpPort, uniqueId)
@@ -445,7 +456,10 @@ class SunshineProtocolClient(
                 unpairHttpFallback(ip, httpPort, uniqueId)
                 return GameStreamPairOutcome.NetworkError("Missing pairingsecret from host.")
             }
-        val serverPairingSecret = SunshineCrypto.hexToBytes(serverPairingSecretHex)
+        val serverPairingSecret = runCatching { SunshineCrypto.hexToBytes(serverPairingSecretHex) }.getOrElse { err ->
+            unpairHttpFallback(ip, httpPort, uniqueId)
+            return GameStreamPairOutcome.NetworkError("Malformed pairingsecret hex from host: ${err.message}")
+        }
         if (serverPairingSecret.size <= 16) {
             unpairHttpFallback(ip, httpPort, uniqueId)
             return GameStreamPairOutcome.SignatureMitmDetected("Host pairingsecret truncated.")
@@ -553,11 +567,15 @@ class SunshineProtocolClient(
             identity = identity,
             pinnedServerCert = pinnedCert
         )
+        var appsWarning: String? = null
         val apps = when (appsRes) {
-            is HttpCallResult.Failure -> emptyList()
+            is HttpCallResult.Failure -> {
+                appsWarning = "/applist warning: ${appsRes.reason}"
+                emptyList()
+            }
             is HttpCallResult.Success -> SunshineXmlParser.parseAppList(appsRes.body)
         }
-        return HostControlOutcome.Synced(serverInfo = info, apps = apps, rttMs = infoOk.elapsedMs)
+        return HostControlOutcome.Synced(serverInfo = info, apps = apps, rttMs = infoOk.elapsedMs, appsWarning = appsWarning)
     }
 
     fun cancelActiveStream(host: TrustedHostRecord, identity: ClientIdentityMaterial): Result<Unit> {

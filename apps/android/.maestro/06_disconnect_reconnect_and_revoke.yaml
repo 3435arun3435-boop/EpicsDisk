@@ -1,0 +1,43 @@
+appId: dev.nexadesk.client
+name: 06 - Disconnect, Reconnect from Vault, and Revoke Credential
+env:
+  HOST_IP: "10.0.2.2"
+tags:
+  - lifecycle-ui
+---
+# Precondition: paired host stored in encrypted PersistentKeystoreVault
+- launchApp:
+    clearState: false
+- pressKey: Home
+- launchApp:
+    clearState: false
+
+- tapOn:
+    id: nav_tab_dashboard
+- tapOn:
+    id: dashboard_disconnect_button
+- assertVisible:
+    id: topbar_session_state
+    text: ".*State: DISCONNECTED.*"
+
+- tapOn:
+    id: nav_tab_hosts
+- extendedWaitUntil:
+    visible:
+      id: "host_connect_button_${HOST_IP}"
+    timeout: 15000
+- tapOn:
+    id: "host_connect_button_${HOST_IP}"
+- extendedWaitUntil:
+    visible:
+      id: topbar_session_state
+      text: ".*State: READY.*"
+    timeout: 15000
+
+- tapOn:
+    id: "host_revoke_button_${HOST_IP}"
+- assertVisible:
+    id: topbar_session_state
+    text: ".*State: DISCONNECTED.*"
+- assertVisible:
+    id: "host_pair_button_${HOST_IP}"

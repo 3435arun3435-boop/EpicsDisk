@@ -1,5 +1,7 @@
 package dev.nexadesk.client
 
+import dev.nexadesk.client.discovery.DiscoveredHost
+import dev.nexadesk.client.discovery.DiscoverySource
 import dev.nexadesk.client.discovery.HostOnlineState
 import dev.nexadesk.client.model.ClientSessionState
 import dev.nexadesk.client.model.EngineMode
@@ -42,6 +44,10 @@ private class FakeSunshineHostProtocolTransport(
     var serverIdentity = ClientCertificateBuilder.generateRsa2048SelfSigned(hostname)
     var serverBusyGameId: Int = 0
     var simulateOffline: Boolean = false
+    var busyAfterHttpsServerInfoPolls: Int? = null
+    var httpsServerInfoPollCount: Int = 0
+    var failApplistWith: String? = null
+    var overrideChallengeResponseHex: String? = null
     val unpairCalls = mutableListOf<String>()
     val cancelCalls = mutableListOf<String>()
     var pairedClientCertSha256: String? = null
@@ -117,8 +123,9 @@ private class FakeSunshineHostProtocolTransport(
                 val sChall = SunshineCrypto.generateRandomBytes(16).also { lastServerChallenge = it }
                 val sRespHash = SunshineCrypto.sha256(lastClientChallenge!! + serverIdentity.certificate.signature + sSecret)
                 val enc = SunshineCrypto.aesEcbZeroPadEncrypt(sRespHash + sChall, key)
+                val encHex = overrideChallengeResponseHex ?: SunshineCrypto.bytesToHex(enc)
                 return HttpCallResult.Success(
-                    "<root status_code=\"200\"><paired>1</paired><challengeresponse>${SunshineCrypto.bytesToHex(enc)}</challengeresponse></root>",
+                    "<root status_code=\"200\"><paired>1</paired><challengeresponse>$encHex</challengeresponse></root>",
                     5L
                 )
             }
@@ -166,9 +173,15 @@ private class FakeSunshineHostProtocolTransport(
             return HttpCallResult.Success("<root status_code=\"200\"><paired>1</paired></root>", 6L)
         }
         if (path == "/serverinfo") {
+            httpsServerInfoPollCount += 1
+            val threshold = busyAfterHttpsServerInfoPolls
+            if (threshold != null && httpsServerInfoPollCount >= threshold && serverBusyGameId == 0) {
+                serverBusyGameId = 142981234
+            }
             return httpGet(ip, httpsPort, pathAndQuery, readTimeoutMs)
         }
         if (path == "/applist") {
+            failApplistWith?.let { return HttpCallResult.Failure(it) }
             val xml = """
                 <root status_code="200">
                   <App><ID>881448767</ID><AppTitle>Desktop</AppTitle><IsHdrSupported>0</IsHdrSupported></App>
@@ -394,5 +407,136 @@ class RealSunshineIntegrationTest {
         assertEquals(ClientSessionState.READY, attempt.sessionState)
         assertNotNull(attempt.diagnostic)
         assertTrue(attempt.diagnostic.contains("missing", ignoreCase = true))
+    }
+
+    @Test
+    fun discoveryScanFromReadyRestoresReadyInsteadOfStrandingInDiscovering() {
+        val file = File(tempFolder.root, "scan_recover.vault")
+        val transport = FakeSunshineHostProtocolTransport(hostPin = "3344")
+        val launcher = FakeMoonlightLauncher(installed = true)
+        val coordinator = AndroidGamingCoordinator(PersistentKeystoreVault(file, newCipher()), transport, launcher)
+
+        val discovered = coordinator.addManualHostAndProbe("10.227.248.12").hosts.single()
+        val paired = coordinator.pairHost(discovered, explicitPin4 = "3344")
+        assertEquals(ClientSessionState.READY, paired.sessionState)
+
+        val scanning = coordinator.markDiscoveryStarted()
+        assertEquals(ClientSessionState.DISCOVERING, scanning.sessionState)
+
+        val finished = coordinator.markDiscoveryFinished()
+        assertEquals(ClientSessionState.READY, finished.sessionState)
+        assertFalse(finished.scanningLan)
+    }
+
+    @Test
+    fun errorStateAllowsReconnectRecoveryWithoutContradictoryReadyDiagnostic() {
+        val file = File(tempFolder.root, "error_recover.vault")
+        val transport = FakeSunshineHostProtocolTransport(hostPin = "5566")
+        val launcher = FakeMoonlightLauncher(installed = true)
+        val coordinator = AndroidGamingCoordinator(PersistentKeystoreVault(file, newCipher()), transport, launcher)
+
+        val discovered = coordinator.addManualHostAndProbe("10.227.248.12").hosts.single()
+        val paired = coordinator.pairHost(discovered, explicitPin4 = "5566")
+        assertEquals(ClientSessionState.READY, paired.sessionState)
+
+        // Force ERROR state via auth failure (PairStatus=0)
+        transport.pairedClientCertSha256 = null
+        val errored = coordinator.connectAndSyncTrustedHost("host-uuid-1234")
+        assertEquals(ClientSessionState.ERROR, errored.sessionState)
+
+        // Restore pairing on host and reconnect -> must cleanly recover to READY
+        transport.pairedClientCertSha256 = "restored"
+        val recovered = coordinator.connectAndSyncTrustedHost("host-uuid-1234")
+        assertEquals(ClientSessionState.READY, recovered.sessionState)
+        assertTrue(recovered.diagnostic.contains("Authenticated TLS session ready"))
+    }
+
+    @Test
+    fun boundedPollingConfirmsGamingActiveAfterDelayedHostBusyTransitionAndHandlesTimeout() {
+        val file = File(tempFolder.root, "poll_retry.vault")
+        val transport = FakeSunshineHostProtocolTransport(hostPin = "7788")
+        val launcher = FakeMoonlightLauncher(installed = true)
+        val coordinator = AndroidGamingCoordinator(
+            vault = PersistentKeystoreVault(file, newCipher()),
+            transport = transport,
+            streamLauncher = launcher,
+            streamPollMaxAttempts = 4,
+            streamPollIntervalMs = 0L,
+            revertToReadyOnPollTimeout = true
+        )
+
+        val discovered = coordinator.addManualHostAndProbe("10.227.248.12").hosts.single()
+        coordinator.pairHost(discovered, explicitPin4 = "7788")
+
+        // poll 1 happens during pairHost -> connectAndSyncTrustedHost!
+        // Next 2 polls during requestMode stay FREE, 3rd poll in requestMode (total 4th) turns BUSY.
+        transport.busyAfterHttpsServerInfoPolls = 4
+        val active = coordinator.requestMode(EngineMode.GAMING)
+        assertEquals(ClientSessionState.GAMING_ACTIVE, active.sessionState)
+
+        // Stop stream, then test timeout when host stays FREE for all bounded attempts -> reverts to READY
+        coordinator.stopGamingStream()
+        transport.busyAfterHttpsServerInfoPolls = null
+        transport.serverBusyGameId = 0
+        val timedOut = coordinator.requestMode(EngineMode.GAMING)
+        assertEquals(ClientSessionState.READY, timedOut.sessionState)
+        assertTrue(timedOut.diagnostic.contains("timeout", ignoreCase = true) || timedOut.diagnostic.contains("not yet confirmed", ignoreCase = true))
+    }
+
+    @Test
+    fun nsdDiscoveryAndManualProbeDeduplicateOrphanedPlaceholdersAndPreserveNsdSource() {
+        val file = File(tempFolder.root, "dedup.vault")
+        val transport = FakeSunshineHostProtocolTransport(hostPin = "9900", uniqueId = "host-uuid-1234")
+        val launcher = FakeMoonlightLauncher(installed = true)
+        val vault = PersistentKeystoreVault(file, newCipher())
+        val coordinator = AndroidGamingCoordinator(vault, transport, launcher)
+
+        // Pair at old IP
+        val initial = coordinator.addManualHostAndProbe("10.227.248.12").hosts.single()
+        coordinator.pairHost(initial, explicitPin4 = "9900")
+
+        // Simulate IP change discovered via NSD at a new IP for same uniqueId
+        val nsdNew = DiscoveredHost(
+            hostId = "nsd-DESKTOP-10.227.248.99",
+            displayName = "DESKTOP-IRV97TL",
+            ipAddress = "10.227.248.99",
+            port = 47989,
+            source = DiscoverySource.NSD_MDNS,
+            hostFingerprintSha256 = "unverified-until-probe",
+            onlineState = HostOnlineState.PROBING
+        )
+        val mergedAfterNsd = coordinator.onNsdHostDiscovered(nsdNew)
+        assertEquals("Orphaned placeholder must be merged cleanly into 1 row", 1, mergedAfterNsd.hosts.size)
+        assertEquals("10.227.248.99", mergedAfterNsd.hosts.single().ipAddress)
+        assertEquals("host-uuid-1234", mergedAfterNsd.hosts.single().uniqueId)
+    }
+
+    @Test
+    fun malformedHexChallengeAndNon200XmlStatusAndApplistErrorsAreHandledSafely() {
+        // Strict XML status_code validation
+        val badCodeServerXml = "<root status_code=\"abc\"><uniqueid>u1</uniqueid><hostname>H</hostname></root>"
+        assertNull(SunshineXmlParser.parseServerInfo(badCodeServerXml))
+        val errCodeServerXml = "<root status_code=\"401\"><uniqueid>u1</uniqueid><hostname>H</hostname></root>"
+        assertNull(SunshineXmlParser.parseServerInfo(errCodeServerXml))
+        val errAppsXml = "<root status_code=\"503\"><App><ID>1</ID><AppTitle>X</AppTitle></App></root>"
+        assertTrue(SunshineXmlParser.parseAppList(errAppsXml).isEmpty())
+
+        // Malformed hex in challengeresponse returns NetworkError instead of uncaught IllegalArgumentException
+        val file = File(tempFolder.root, "malformed_hex.vault")
+        val transport = FakeSunshineHostProtocolTransport(hostPin = "1212")
+        transport.overrideChallengeResponseHex = "ZZZZ_NOT_HEX"
+        val coordinator = AndroidGamingCoordinator(PersistentKeystoreVault(file, newCipher()), transport, FakeMoonlightLauncher(true))
+        val discovered = coordinator.addManualHostAndProbe("10.227.248.12").hosts.single()
+        val pairFail = coordinator.pairHost(discovered, explicitPin4 = "1212")
+        assertEquals(ClientSessionState.ERROR, pairFail.sessionState)
+        assertTrue(pairFail.diagnostic.contains("Pairing failed", ignoreCase = true))
+
+        // /applist failure surfaces warning in diagnostic
+        transport.overrideChallengeResponseHex = null
+        transport.failApplistWith = "HTTP 503 /applist unavailable"
+        val pairedWithApplistWarn = coordinator.pairHost(discovered, explicitPin4 = "1212")
+        assertEquals(ClientSessionState.READY, pairedWithApplistWarn.sessionState)
+        assertTrue(pairedWithApplistWarn.apps.isEmpty())
+        assertTrue(pairedWithApplistWarn.diagnostic.contains("/applist", ignoreCase = true))
     }
 }
