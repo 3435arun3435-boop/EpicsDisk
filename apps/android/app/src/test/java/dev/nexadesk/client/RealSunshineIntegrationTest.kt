@@ -539,4 +539,33 @@ class RealSunshineIntegrationTest {
         assertTrue(pairedWithApplistWarn.apps.isEmpty())
         assertTrue(pairedWithApplistWarn.diagnostic.contains("/applist", ignoreCase = true))
     }
+
+    @Test
+    fun secretRedactionAndMalformedTruncatedXmlSafetyHoldUnderAdversarialInputs() {
+        val file = File(tempFolder.root, "redaction_fuzz.vault")
+        val vault = PersistentKeystoreVault(file, newCipher())
+        val id = vault.getOrCreateClientIdentity()
+
+        // toString() must never leak base64 PKCS#8 private key material into logs
+        val identityLog = id.toString()
+        assertFalse("Private key base64 leaked in identity.toString()", identityLog.contains(id.clientPrivateKeyPkcs8B64))
+        assertTrue(identityLog.contains("REDACTED_PKCS8"))
+
+        // Malformed / empty / BOM / truncated / missing-ID XML fuzzing
+        assertNull(SunshineXmlParser.parseServerInfo(""))
+        assertNull(SunshineXmlParser.parseServerInfo("\uFEFF<root><unclosed>"))
+        assertNull(SunshineXmlParser.parseServerInfo("<root status_code=\"200\"><hostname>NoUniqueId</hostname></root>"))
+        assertTrue(SunshineXmlParser.parseAppList("").isEmpty())
+        assertTrue(SunshineXmlParser.parseAppList("<root status_code=\"200\"><App><AppTitle>MissingId</AppTitle></App></root>").isEmpty())
+
+        // Revoked host cannot be reconnected after unpair
+        val transport = FakeSunshineHostProtocolTransport(hostPin = "2468")
+        val coordinator = AndroidGamingCoordinator(vault, transport, FakeMoonlightLauncher(true))
+        val host = coordinator.addManualHostAndProbe("10.227.248.12").hosts.single()
+        coordinator.pairHost(host, explicitPin4 = "2468")
+        coordinator.unpairAndRevoke("host-uuid-1234")
+        val reconnectAfterRevoke = coordinator.connectAndSyncTrustedHost("host-uuid-1234")
+        assertEquals(ClientSessionState.DISCONNECTED, reconnectAfterRevoke.sessionState)
+        assertTrue(reconnectAfterRevoke.diagnostic.contains("Pair first", ignoreCase = true))
+    }
 }

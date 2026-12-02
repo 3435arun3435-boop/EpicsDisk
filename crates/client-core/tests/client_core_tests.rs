@@ -219,4 +219,23 @@ fn session_state_machine_and_authenticated_host_bridge_lifecycle() {
         )
         .unwrap();
     assert!(perm_resp.ok);
+
+    // Token stored at rest must be SHA-256 hashed (never plaintext) and refused after revocation.
+    let stored = creds.credentials.get("h1").expect("stored credential");
+    assert_ne!(stored.session_token_hash_hex, "tok-abc");
+    assert_eq!(stored.session_token_hash_hex, sha256_hex(b"tok-abc"));
+
+    assert!(creds.revoke("h1"));
+    assert!(client
+        .dispatch_authenticated(&creds, "h1", &fp, "tok-abc", IpcCommand::StartGaming)
+        .is_err());
+    assert!(client
+        .dispatch_authenticated(
+            &creds,
+            "h1",
+            "mismatched-fp",
+            "tok-abc",
+            IpcCommand::StartGaming
+        )
+        .is_err());
 }

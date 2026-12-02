@@ -106,6 +106,31 @@ if ($latestReport -and (Test-Path (Join-Path $latestReport.FullName 'summary.jso
 }
 Remove-Item -Path $soakTestStateDir -Recurse -Force -ErrorAction SilentlyContinue
 
+# 6. Physical Android harness unit checks (secret redaction, ADB parsing, emulator IP ban, Moto G34 match, safe preflight)
+. (Join-Path $scriptDir 'Test-NexaDesk-Android-Physical.ps1') -HelpersOnly
+$rawSecretSample = "GET /pair?uniqueid=abc123&pin=4829&rikey=deadbeef -----BEGIN PRIVATE KEY-----`nSECRETKEYDATA`n-----END PRIVATE KEY----- Pairing PIN: 9182"
+$redactedSample = Redact-NexaDeskSensitiveText -Text $rawSecretSample
+Assert-True (-not ($redactedSample -match '4829|abc123|deadbeef|SECRETKEYDATA|9182')) 'Physical harness redacts PINs, uniqueid, rikey, and PEM private keys'
+
+$adbParsed = @(Parse-AdbDevicesLines -Lines @(
+    'List of devices attached',
+    'ZY22H8XXXX device product:fogos_g model:moto_g34_5G device:fogos transport_id:1',
+    'emulator-5554 unauthorized transport_id:2'
+))
+Assert-True ($adbParsed.Count -eq 2) 'Parses multiple ADB device states'
+Assert-True ($adbParsed[0].Authorized -eq $true -and (Test-IsTargetMotoG34 -Manufacturer 'motorola' -Model 'moto g34 5G' -ModelHint $adbParsed[0].ModelHint)) 'Confirms authorized Moto G34 5G'
+Assert-True ($adbParsed[1].Authorized -eq $false) 'Rejects unauthorized ADB devices'
+Assert-True ((Test-ApprovedAndroidHostIp -Ip '10.0.2.2') -eq $false) 'Disallows emulator 10.0.2.2 for physical device runs'
+Assert-True ((Test-ApprovedAndroidHostIp -Ip '10.89.21.12') -eq $true) 'Accepts dynamic RFC1918 LAN IPv4 for physical runs'
+
+$physTemp = Join-Path $env:TEMP ("nexadesk-phys-unit-" + $PID)
+if (Test-Path $physTemp) { Remove-Item -Path $physTemp -Recurse -Force }
+$physRes = Invoke-NexaDeskAndroidPhysicalHarness -ReportStateDirOverride $physTemp
+Assert-True ($physRes.schemaVersion -eq 'nexadesk.android.physical.v1') 'Physical harness produces v1 JSON schema'
+Assert-True ($physRes.apk.Exists -eq $true -and $physRes.apk.Sha256.Length -eq 64) 'Physical harness verifies APK SHA-256'
+Assert-True (Test-Path $physRes.redactedLogPath -PathType Leaf) 'Physical harness writes redacted log file'
+Remove-Item -Path $physTemp -Recurse -Force -ErrorAction SilentlyContinue
+
 Write-Host ''
 Write-Host ("POWERSHELL_TESTS_SUMMARY: PASSED={0} FAILED={1}" -f $passed, $failed)
 if ($failed -gt 0) { exit 1 } else { exit 0 }

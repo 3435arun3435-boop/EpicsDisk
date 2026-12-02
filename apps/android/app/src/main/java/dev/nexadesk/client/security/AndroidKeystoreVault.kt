@@ -159,6 +159,9 @@ data class ClientIdentityMaterial(
 
     fun decodePrivateKey(): PrivateKey =
         SunshineCrypto.decodePkcs8PrivateKey(Base64.getDecoder().decode(clientPrivateKeyPkcs8B64))
+
+    override fun toString(): String =
+        "ClientIdentityMaterial(uniqueIdHex=$uniqueIdHex, clientCert=[REDACTED_B64], clientPrivateKey=[REDACTED_PKCS8])"
 }
 
 data class TrustedHostRecord(
@@ -176,6 +179,9 @@ data class TrustedHostRecord(
 ) {
     fun decodeServerCertificate(): X509Certificate =
         SunshineCrypto.decodeX509CertificateDer(Base64.getDecoder().decode(serverCertDerB64))
+
+    override fun toString(): String =
+        "TrustedHostRecord(hostId=$hostId, displayName=$displayName, ip=$ipAddress, revoked=$revoked, sha256=${serverCertSha256.take(12)}...)"
 }
 
 private data class VaultSnapshot(

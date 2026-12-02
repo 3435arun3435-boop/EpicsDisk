@@ -4,6 +4,7 @@ on:
   push:
     branches: ["phase-4/**", "phase-5/**", "main"]
   pull_request:
+  workflow_dispatch:
 
 jobs:
   rust-workspace:
@@ -51,3 +52,14 @@ jobs:
           distribution: temurin
           java-version: "17"
       - run: cd apps/android && chmod +x gradlew && ./gradlew testDebugUnitTest assembleDebug --no-daemon
+      - name: Upload Android Debug APK and JUnit Reports
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexadesk-android-debug-and-tests
+          retention-days: 14
+          if-no-files-found: error
+          path: |
+            apps/android/app/build/outputs/apk/debug/app-debug.apk
+            apps/android/app/build/outputs/apk/debug/output-metadata.json
+            apps/android/app/build/test-results/testDebugUnitTest/*.xml

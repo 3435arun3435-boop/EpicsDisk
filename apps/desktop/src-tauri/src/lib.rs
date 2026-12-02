@@ -162,7 +162,8 @@ pub fn run() {
         })
         .on_window_event(move |window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
-                if !exit_for_window.allow_exit.load(Ordering::SeqCst) {
+                let exit_on_close = std::env::var("NEXADESK_EXIT_ON_CLOSE").as_deref() == Ok("1");
+                if !exit_on_close && !exit_for_window.allow_exit.load(Ordering::SeqCst) {
                     api.prevent_close();
                     let _ = window.hide();
                 }

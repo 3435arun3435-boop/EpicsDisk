@@ -1,6 +1,6 @@
 use nexadesk_client_core::{MockHostTransport, SessionEvent};
-use nexadesk_controller_core::TransportKind;
-use nexadesk_host_manager::EngineMode;
+use nexadesk_controller_core::{NormalizedControllerState, RawControllerInput, TransportKind};
+use nexadesk_host_manager::{EngineMode, SessionPermissions};
 use nexadesk_macos_client_lib::{probe_macos_runtime_honesty, MacOsClientCoordinator};
 
 #[test]
@@ -44,6 +44,26 @@ fn macos_client_honesty_report_and_desktop_first_lifecycle() {
         .unwrap();
     assert!(coord.session.is_streaming_input_authorized());
 
+    // Simulate held trigger/stick input on registered controller, then verify disconnect zeroes it.
+    let active_raw = RawControllerInput {
+        left_x: 0.9,
+        right_trigger: 0.8,
+        ..Default::default()
+    };
+    let perms = SessionPermissions {
+        view: true,
+        input: true,
+        audio: true,
+    };
+    coord
+        .controllers
+        .process_input("gc-1", &active_raw, &coord.session, &perms)
+        .unwrap();
+
     coord.disconnect_cleanly();
     assert!(!coord.session.is_streaming_input_authorized());
+    assert_eq!(
+        coord.controllers.get("gc-1").unwrap().state,
+        NormalizedControllerState::neutral()
+    );
 }

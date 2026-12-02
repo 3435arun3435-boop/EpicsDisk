@@ -1,9 +1,10 @@
 # NexaDesk — Project Master Status
 
-**Backup Date:** 2026-11-30  
+**Last Reconciled:** 2026-12-03 *(preserving `2026-11-30` Milestone 2 & Phase 3 historical backups)*  
 **Canonical GitHub Repository:** `https://github.com/3435arun3435-boop/EpicsDisk.git`  
 **Active Development Branch:** `phase-4/android-real-gaming-integration` (`phase-4/client-applications` & `phase-5/controller-gaming` at `eb0f0b8`; `phase-3/native-host-manager` preserved at `949de0ed`)  
-**Overall Project Gate:** **Phase 4 Milestone 2 Software Verified / Physical Validation Pending (`G-1 = INCONCLUSIVE`; Apple HW `BLOCKED`)**
+**Verified CI Run (`664440b`):** GitHub Actions `#46990905766` — **4/4 Jobs PASS** (`frontend-clients`, `rust-workspace (windows-latest)`, `rust-workspace (macos-latest)`, `android-client`)  
+**Overall Project Gate:** **NOT `PRODUCTION READY` — Software/Unit Verified (`UNIT VERIFIED` / In-Process Crypto Integration) | `PHYSICAL VALIDATION PENDING` (`G-1 = INCONCLUSIVE`; Moto G34 pending; Apple HW `BLOCKED`)**
 
 ---
 
@@ -13,10 +14,10 @@
 |---|---|---|---|
 | **Phase 1 — Foundation** | `main` (`6af6d4e`) | **COMPLETE** | Architecture (`FINAL_ARCHITECTURE.md`, `ADR-0001`), 7-phase roadmap, Desktop vs Gaming engine split, mode precedence, controller/haptics spec, license/governance baseline, 0 broken links. |
 | **Phase 2 — Open-Source Engine POC** | `phase-2/final-poc-closeout` (`10bcb2c`, tag `phase-2-frozen-2026-11-29`) | **FORMALLY FROZEN** | Verified Windows toolchains, clean upstream builds (`SDL3`, `rustdesk-server`, `dollarkillerx/NexaDesk`, `moonlight-android`), `Sunshine v2026.914.233613` + `Moto G34 5G` live LAN gaming, `VB-CABLE` headless audio, `ViGEmBus` `PAD-02` USB OTG & `PAD-07` SDL3 probes, Private+LocalSubnet firewall cleanup, One-Click Gaming scripts. |
-| **Phase 3 — Native Host Manager & Stutter Stabilization** | `phase-3/native-host-manager` (`949de0ed`) | **SOFTWARE COMPLETE / PHYSICAL VALIDATION PENDING** | Native Rust Host Manager (`crates/host-manager/`), Named Pipe IPC w/ current-user SID DACL, Tauri 2 + React 19 System Tray dashboard (`apps/desktop/`), GTX 1650 telemetry + 14-cause stutter classifier + adaptive profiles, LAN/VPN failover + recovery hardening, `VirtualGamepadBackend` + `VIIPER` proposal, Desktop HDR scRGB/`SurfaceCacheKey` + Audio state machine + Mobile Touch/Trackpad controller, `1s` soak collector (`4883482`), and G-1 Run 2 `INCONCLUSIVE` evidence preserved. |
-| **Phase 4 — Client Applications (Android + macOS)** | `phase-4/android-real-gaming-integration` | **MILESTONE 2 SOFTWARE VERIFIED / PHYSICAL PENDING (`macOS` HW `BLOCKED`)** | `crates/client-core` (`4/4` PASS), Android GameStream HTTP/HTTPS `:47989/:47984` pairing + `AndroidKeyStore` AES-GCM vault + `MoonlightNativeBridge` (`ADR-0004`) (`12/12` JUnit4 PASS + `app-debug.apk`), `apps/macos` shell + CI `swiftc` fix (`3/3` TS + `1/1` Rust PASS). Moto G34 physical tests pending; Apple hardware unavailable. |
-| **Phase 5 — Controller & Gaming Ecosystem** | `phase-5/controller-gaming` | **MILESTONE 1 SOFTWARE VERIFIED / HARDWARE & `V-1` PENDING** | `crates/controller-core` (`4/4` PASS), `AndroidControllerBridge` + `GCController` shim, zero kernel driver coupling (`VIIPER` remains `Unavailable`). Physical controllers & `V-1` approval pending. |
-| **Phase 6–7** | — | **NOT STARTED** | Deferred until Phase 3–5 physical validations close honestly. |
+| **Phase 3 — Native Host Manager & Stutter Stabilization** | `phase-3/native-host-manager` (`949de0ed`) | **UNIT/INTEGRATION VERIFIED / `PHYSICAL VALIDATION PENDING`** | Native Rust Host Manager (`crates/host-manager/`), Named Pipe IPC w/ current-user SID DACL, Tauri 2 + React 19 System Tray dashboard (`apps/desktop/`), GTX 1650 telemetry + 14-cause stutter classifier + adaptive profiles, LAN/VPN failover + recovery hardening, `VirtualGamepadBackend` + `VIIPER` proposal, Desktop HDR scRGB/`SurfaceCacheKey` + Audio state machine + Mobile Touch/Trackpad controller, `1s` soak collector (`4883482`), and G-1 Run 2 `INCONCLUSIVE` evidence preserved. |
+| **Phase 4 — Client Applications (Android + macOS)** | `phase-4/android-real-gaming-integration` | **UNIT VERIFIED + CI PASS / `PHYSICAL VALIDATION PENDING` (`macOS` HW `BLOCKED`)** | `crates/client-core` (`4/4` PASS), Android GameStream HTTP/HTTPS `:47989/:47984` pairing + `AndroidKeyStore` AES-GCM vault + bounded polling & recovery + `MoonlightNativeBridge` (`ADR-0004`) (`19/19` JUnit4 PASS + `app-debug.apk`), 6 Maestro UI flows (`IMPLEMENTED`, not yet executed on device), repeatable `Test-NexaDesk-Android-Physical.ps1`, `apps/macos` shell + CI `macos-latest` (`swiftc` + Cargo release PASS; Apple HW `BLOCKED`), `549`-component workspace SBOM + notices. |
+| **Phase 5 — Controller & Gaming Ecosystem** | `phase-5/controller-gaming` | **UNIT VERIFIED / HARDWARE & `V-1` `PENDING`** | `crates/controller-core` (`4/4` PASS), `AndroidControllerBridge` + `GCController` shim, zero kernel driver coupling (`VIIPER` remains `Unavailable`). Physical controllers & `V-1` approval pending. |
+| **Phase 6–7** | — | **PREP DOCS ONLY (`NOT PRODUCTION READY`)** | Readiness checklist drafted (`RELEASE_AND_UPGRADE_READINESS.md`); packaging, release signing, and production gates deferred until Phase 3–5 physical validations close honestly. |
 
 ---
 

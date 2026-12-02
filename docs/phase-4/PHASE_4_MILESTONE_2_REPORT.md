@@ -101,3 +101,13 @@ Inspected GitHub Actions run **`46468794015`** on `https://github.com/3435arun34
 - [ ] **G-1** (5-min active `tlou-i.exe` continuous gameplay — repeat needed because Run 2 game exited at `5.5s`) -> **G-2** (`20m`) -> **G-3 / G-4** (`2 x 30m`)
 - [ ] **D-1** HDR monitor toggle, **D-2** Audible Desktop audio, **D-3** Android Chrome touch/trackpad, **N-1** Wi-Fi disconnect/restore
 - [ ] **V-1** Owner approval decision for `Alia5/VIIPER + usbip-win2` vs fallback
+
+---
+
+## 7. `2026-12-03` Status Reconciliation Addendum (Preserving `2026-11-30` Milestone 2 Baseline)
+
+> Historical Milestone 2 (`2026-11-30`) results (`12/12` Android JUnit4, `42/42` Rust, `23/23` PowerShell) remain preserved verbatim above. Subsequent engineering hardening verified on `phase-4/android-real-gaming-integration`:
+- **GitHub Actions CI Confirmed (`#46990905766` @ `664440b`):** **4/4 Jobs PASS** (`frontend-clients`, `rust-workspace (windows-latest)`, `rust-workspace (macos-latest)` incl. `swiftc -typecheck` & `nexadesk-macos-client` release build, and `android-client`). Workflow updated (`ci-nexadesk.yml`) with `workflow_dispatch` and Android APK + JUnit XML artifact upload (`actions/upload-artifact@v4`, 14-day retention).
+- **TDD & Quality Gate Expansion:** Android JUnit4 suite expanded from `12/12` -> `19/19` PASS (bounded `/serverinfo` retry polling, `EndDiscovery` / `ERROR` recovery, deduplicated host merge, malformed hex & XML fuzz safety, secret-redacting `toString()`, vault revocation). Rust `client-core`, `macos-client`, PowerShell physical harness, and `549`-component workspace SBOM + `THIRD_PARTY_NOTICES.md` + `DEPENDENCY_LICENSES.csv` added cleanly.
+- **Maestro Status Distinction:** `6` YAML UI flows + Compose `testTag`s exist (`IMPLEMENTED`), **NOT yet executed on emulator/Moto G34** (Maestro CLI is not installed on host, and no Moto G34 is currently attached over ADB).
+- **Remaining Honesty Gate:** Still **`PHYSICAL VALIDATION PENDING`** and **NOT `PRODUCTION READY`**.
