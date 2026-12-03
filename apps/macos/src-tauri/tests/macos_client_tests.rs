@@ -1,5 +1,7 @@
-use nexadesk_client_core::{MockHostTransport, SessionEvent};
-use nexadesk_controller_core::{NormalizedControllerState, RawControllerInput, TransportKind};
+use nexadesk_client_core::{sha256_hex, MockHostTransport, PairedCredential, SessionEvent};
+use nexadesk_controller_core::{
+    ControllerCapacityError, NormalizedControllerState, RawControllerInput, TransportKind,
+};
 use nexadesk_host_manager::{EngineMode, SessionPermissions};
 use nexadesk_macos_client_lib::{probe_macos_runtime_honesty, MacOsClientCoordinator};
 
@@ -66,4 +68,57 @@ fn macos_client_honesty_report_and_desktop_first_lifecycle() {
         coord.controllers.get("gc-1").unwrap().state,
         NormalizedControllerState::neutral()
     );
+}
+
+#[test]
+fn macos_coordinator_persists_state_atomically_and_enforces_8_slot_limit() {
+    let dir = std::env::temp_dir().join(format!("nexadesk_macos_persist_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let mut coord = MacOsClientCoordinator::new(MockHostTransport::default());
+    coord
+        .preferences
+        .set_preference("mbp-m3", EngineMode::Gaming);
+    coord.credentials.save(PairedCredential {
+        host_id: "win-1".to_string(),
+        host_name: "WinHost".to_string(),
+        host_fingerprint_sha256: sha256_hex(b"cert-1"),
+        device_id: "mbp-m3".to_string(),
+        session_token_hash_hex: sha256_hex(b"secret-tok"),
+        paired_at_secs: 100,
+        revoked: false,
+    });
+
+    for idx in 0..8u8 {
+        assert_eq!(
+            coord.try_register_macos_controller(
+                &format!("pad-{idx}"),
+                &format!("MacPad {idx}"),
+                TransportKind::Bluetooth,
+                "mbp-m3",
+            ),
+            Ok(idx)
+        );
+    }
+    assert_eq!(
+        coord.try_register_macos_controller(
+            "pad-9",
+            "MacPad 9",
+            TransportKind::Bluetooth,
+            "mbp-m3",
+        ),
+        Err(ControllerCapacityError::SlotsFull)
+    );
+
+    coord.save_state_to_dir(&dir).expect("atomic macos save");
+    let mut restored = MacOsClientCoordinator::new(MockHostTransport::default());
+    let warnings = restored.load_state_from_dir(&dir);
+    assert!(warnings.is_empty());
+    assert_eq!(restored.effective_mode("mbp-m3", None), EngineMode::Gaming);
+    assert!(restored
+        .credentials
+        .verify_host_session("win-1", &sha256_hex(b"cert-1"), "secret-tok")
+        .is_ok());
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

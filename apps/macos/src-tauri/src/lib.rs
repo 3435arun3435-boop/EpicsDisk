@@ -7,10 +7,12 @@ use nexadesk_client_core::{
     CredentialStore, HostTransport, ModeSelectionInput, PreferredModeStore, SessionEvent,
 };
 use nexadesk_controller_core::{
-    ControllerDescriptor, ControllerManager, ControllerProfileKind, InputOrigin, TransportKind,
+    ControllerCapacityError, ControllerDescriptor, ControllerManager, ControllerProfileKind,
+    ControllerProfileStore, InputOrigin, TransportKind,
 };
-use nexadesk_host_manager::EngineMode;
+use nexadesk_host_manager::{EngineMode, HostError};
 use serde::{Deserialize, Serialize};
+use std::path::Path;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MacOsHostRuntimeReport {
@@ -48,6 +50,7 @@ pub struct MacOsClientCoordinator<T: HostTransport> {
     pub session: ClientSessionStateMachine,
     pub credentials: CredentialStore,
     pub preferences: PreferredModeStore,
+    pub profiles: ControllerProfileStore,
     pub controllers: ControllerManager,
     pub host_client: AuthenticatedHostClient<T>,
 }
@@ -58,6 +61,7 @@ impl<T: HostTransport> MacOsClientCoordinator<T> {
             session: ClientSessionStateMachine::default(),
             credentials: CredentialStore::default(),
             preferences: PreferredModeStore::default(),
+            profiles: ControllerProfileStore::default(),
             controllers: ControllerManager::default(),
             host_client: AuthenticatedHostClient::new(transport),
         }
@@ -90,7 +94,29 @@ impl<T: HostTransport> MacOsClientCoordinator<T> {
         transport: TransportKind,
         client_id: &str,
     ) -> u8 {
-        self.controllers.on_connected(ControllerDescriptor {
+        self.controllers
+            .on_connected(Self::macos_descriptor(id, name, transport, client_id))
+    }
+
+    /// Attempts to register a macOS controller strictly enforcing the 8-slot hardware cap.
+    pub fn try_register_macos_controller(
+        &mut self,
+        id: &str,
+        name: &str,
+        transport: TransportKind,
+        client_id: &str,
+    ) -> Result<u8, ControllerCapacityError> {
+        self.controllers
+            .try_on_connected(Self::macos_descriptor(id, name, transport, client_id))
+    }
+
+    fn macos_descriptor(
+        id: &str,
+        name: &str,
+        transport: TransportKind,
+        client_id: &str,
+    ) -> ControllerDescriptor {
+        ControllerDescriptor {
             session_scoped_id: id.to_string(),
             display_name: name.to_string(),
             origin: InputOrigin::ClientDevice {
@@ -102,7 +128,41 @@ impl<T: HostTransport> MacOsClientCoordinator<T> {
             profile_kind: ControllerProfileKind::MacOsGameController,
             capabilities: Default::default(),
             battery_pct: None,
-        })
+        }
+    }
+
+    /// Atomically persists paired host credentials, mode preferences, and controller profiles.
+    pub fn save_state_to_dir(&self, dir: &Path) -> Result<(), HostError> {
+        self.credentials
+            .save_to_file(&dir.join("credentials.json"))?;
+        self.preferences
+            .save_to_file(&dir.join("preferred_modes.json"))?;
+        self.profiles
+            .save_to_file(&dir.join("controller_profiles.json"))
+    }
+
+    /// Restores paired host credentials, mode preferences, and controller profiles from disk.
+    pub fn load_state_from_dir(&mut self, dir: &Path) -> Vec<String> {
+        let mut warnings = Vec::new();
+        let (creds, w1) = CredentialStore::load_from_file(&dir.join("credentials.json"));
+        self.credentials = creds;
+        if let Some(w) = w1 {
+            warnings.push(w);
+        }
+
+        let (prefs, w2) = PreferredModeStore::load_from_file(&dir.join("preferred_modes.json"));
+        self.preferences = prefs;
+        if let Some(w) = w2 {
+            warnings.push(w);
+        }
+
+        let (profiles, w3) =
+            ControllerProfileStore::load_from_file(&dir.join("controller_profiles.json"));
+        self.profiles = profiles;
+        if let Some(w) = w3 {
+            warnings.push(w);
+        }
+        warnings
     }
 
     pub fn disconnect_cleanly(&mut self) {
