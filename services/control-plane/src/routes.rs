@@ -3,18 +3,22 @@ use crate::config::{
     PROTOCOL_VERSION,
 };
 use crate::db::{
-    ControlPlaneDb, DeviceRecord, PairingChallengeRow, RegisterDeviceParams, SessionRow,
+    ControlPlaneDb, DeviceRecord, FileTransferRow, PairingChallengeRow, PowerTokenRow,
+    RegisterDeviceParams, SessionRow,
 };
 use crate::error::{ControlPlaneError, ControlPlaneErrorCode};
 use crate::telemetry::{log_structured_event, now_epoch_secs, RateLimiter};
-use axum::body::Body;
+use axum::body::{Body, Bytes};
 use axum::extract::{Extension, Path as AxumPath, Request, State};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use nexadesk_client_core::connectivity::{ExtendedSessionPermissions, QrPairingPayload};
+use nexadesk_client_core::connectivity::{
+    ClipboardSyncGate, ConnectivityError, ExtendedSessionPermissions, FileTransferAuthorizer,
+    PowerActionKind, QrPairingPayload, TrustedDeviceRecord, TrustedDeviceRegistry,
+};
 use nexadesk_client_core::{
     compute_pairing_proof, constant_time_eq_bytes, sha256_hex, DeviceIdentity, PairingChallenge,
 };
@@ -197,12 +201,49 @@ pub fn build_router(state: Arc<ControlPlaneState>) -> Router {
             "/api/v1/sessions/{session_id}/reconnect",
             post(reconnect_session_handler),
         )
+        .route(
+            "/api/v1/files/authorize",
+            post(authorize_file_transfer_handler),
+        )
+        .route(
+            "/api/v1/files/{transfer_id}/upload",
+            post(upload_file_transfer_handler),
+        )
+        .route(
+            "/api/v1/files/{transfer_id}/cancel",
+            post(cancel_file_transfer_handler),
+        )
+        .route(
+            "/api/v1/host/clipboard-policy",
+            post(set_clipboard_policy_handler),
+        )
+        .route(
+            "/api/v1/clipboard/authorize",
+            post(authorize_clipboard_handler),
+        )
+        .route("/api/v1/power/request", post(request_power_action_handler))
+        .route("/api/v1/power/confirm", post(confirm_power_action_handler))
         .route("/api/v1/audit", get(list_audit_handler))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             request_guard_middleware,
         ))
         .with_state(state)
+}
+
+fn attach_meta_headers(resp: &mut Response, req_id: &str, corr_id: &str) {
+    if let Ok(val) = HeaderValue::from_str(req_id) {
+        resp.headers_mut()
+            .insert(HeaderName::from_static("x-request-id"), val);
+    }
+    if let Ok(val) = HeaderValue::from_str(corr_id) {
+        resp.headers_mut()
+            .insert(HeaderName::from_static("x-correlation-id"), val);
+    }
+    if let Ok(val) = HeaderValue::from_str(PROTOCOL_VERSION) {
+        resp.headers_mut()
+            .insert(HeaderName::from_static("x-nexadesk-protocol"), val);
+    }
 }
 
 async fn request_guard_middleware(
@@ -246,12 +287,14 @@ async fn request_guard_middleware(
             "rejected",
             "Control-plane request rate limit exceeded",
         );
-        return ControlPlaneError::new(
+        let mut resp = ControlPlaneError::new(
             ControlPlaneErrorCode::RateLimited,
             "Rate limit exceeded; retry after cooldown window",
         )
-        .with_ids(req_id, corr_id)
+        .with_ids(req_id.clone(), corr_id.clone())
         .into_response();
+        attach_meta_headers(&mut resp, &req_id, &corr_id);
+        return resp;
     }
 
     let method = req.method().to_string();
@@ -277,12 +320,14 @@ async fn request_guard_middleware(
         .and_then(|s| s.trim().parse::<usize>().ok())
     {
         if cl_val > effective_limit {
-            return ControlPlaneError::new(
+            let mut resp = ControlPlaneError::new(
                 ControlPlaneErrorCode::PayloadTooLarge,
                 format!("Payload exceeds limit of {effective_limit} bytes"),
             )
-            .with_ids(req_id, corr_id)
+            .with_ids(req_id.clone(), corr_id.clone())
             .into_response();
+            attach_meta_headers(&mut resp, &req_id, &corr_id);
+            return resp;
         }
     }
 
@@ -290,12 +335,14 @@ async fn request_guard_middleware(
     let body_bytes = match axum::body::to_bytes(body, effective_limit).await {
         Ok(b) => b,
         Err(_) => {
-            return ControlPlaneError::new(
+            let mut resp = ControlPlaneError::new(
                 ControlPlaneErrorCode::PayloadTooLarge,
                 format!("Request body exceeds limit of {effective_limit} bytes"),
             )
-            .with_ids(req_id, corr_id)
+            .with_ids(req_id.clone(), corr_id.clone())
             .into_response();
+            attach_meta_headers(&mut resp, &req_id, &corr_id);
+            return resp;
         }
     };
     let mut req = Request::from_parts(parts, Body::from(body_bytes));
@@ -314,18 +361,7 @@ async fn request_guard_middleware(
             .with_ids(req_id.clone(), corr_id.clone())
             .into_response(),
         };
-    if let Ok(val) = HeaderValue::from_str(&req_id) {
-        resp.headers_mut()
-            .insert(HeaderName::from_static("x-request-id"), val);
-    }
-    if let Ok(val) = HeaderValue::from_str(&corr_id) {
-        resp.headers_mut()
-            .insert(HeaderName::from_static("x-correlation-id"), val);
-    }
-    if let Ok(val) = HeaderValue::from_str(PROTOCOL_VERSION) {
-        resp.headers_mut()
-            .insert(HeaderName::from_static("x-nexadesk-protocol"), val);
-    }
+    attach_meta_headers(&mut resp, &req_id, &corr_id);
     log_structured_event(
         "http_request",
         &req_id,
@@ -898,4 +934,494 @@ async fn list_audit_handler(
     state.require_admin_auth(&headers, &meta.request_id, &meta.correlation_id)?;
     let events = state.db.list_audit_events(100)?;
     Ok(Json(serde_json::json!({ "ok": true, "events": events })))
+}
+
+fn registry_for_device(dev: &DeviceRecord) -> TrustedDeviceRegistry {
+    let mut reg = TrustedDeviceRegistry::default();
+    reg.register(TrustedDeviceRecord {
+        device_id: dev.device_id.clone(),
+        device_name: dev.device_name.clone(),
+        platform: dev.device_type.clone(),
+        host_id: dev.host_id.clone(),
+        paired_at_secs: dev.registered_at_secs,
+        last_seen_secs: dev.last_seen_secs,
+        expires_at_secs: dev.expires_at_secs,
+        revoked: dev.revoked,
+        permissions: dev.permissions.clone(),
+        allowed_folders: dev.allowed_folders.clone(),
+    });
+    reg
+}
+
+fn map_connectivity_err(err: ConnectivityError) -> ControlPlaneError {
+    match err {
+        ConnectivityError::PayloadTooLarge => ControlPlaneError::new(
+            ControlPlaneErrorCode::PayloadTooLarge,
+            "Payload exceeds limit",
+        ),
+        ConnectivityError::IntegrityMismatch => ControlPlaneError::new(
+            ControlPlaneErrorCode::IntegrityMismatch,
+            "SHA-256 integrity mismatch",
+        ),
+        ConnectivityError::PathOutsideGrantedFolders => ControlPlaneError::new(
+            ControlPlaneErrorCode::Forbidden,
+            "Requested path is outside granted folders or uses traversal",
+        ),
+        ConnectivityError::PermissionDenied | ConnectivityError::DeviceRevokedOrExpired => {
+            ControlPlaneError::new(
+                ControlPlaneErrorCode::Forbidden,
+                "Device lacks required permission or trust is revoked",
+            )
+        }
+        ConnectivityError::InvalidOrUsedConfirmation => ControlPlaneError::new(
+            ControlPlaneErrorCode::Forbidden,
+            "Confirmation token expired or already used",
+        ),
+        other => ControlPlaneError::new(ControlPlaneErrorCode::BadRequest, format!("{other:?}")),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct AuthorizeFileTransferRequest {
+    pub target_path: PathBuf,
+    pub expected_sha256_hex: String,
+    pub size_bytes: u64,
+}
+
+async fn authorize_file_transfer_handler(
+    State(state): State<Arc<ControlPlaneState>>,
+    Extension(meta): Extension<RequestMeta>,
+    headers: HeaderMap,
+    Json(req): Json<AuthorizeFileTransferRequest>,
+) -> Result<(StatusCode, Json<serde_json::Value>), ControlPlaneError> {
+    let (dev, sess) =
+        state.require_device_session(&headers, &meta.request_id, &meta.correlation_id)?;
+    if !is_sha256_hex(&req.expected_sha256_hex) || req.size_bytes == 0 {
+        return Err(ControlPlaneError::new(
+            ControlPlaneErrorCode::BadRequest,
+            "File transfer requires valid SHA-256 digest and non-zero size",
+        )
+        .with_ids(meta.request_id, meta.correlation_id));
+    }
+
+    let (max_transfer, staging_dir) = {
+        let cfg = state.config.lock().expect("cfg lock");
+        (cfg.max_transfer_bytes, cfg.file_staging_dir.clone())
+    };
+    if req.size_bytes > max_transfer {
+        return Err(ControlPlaneError::new(
+            ControlPlaneErrorCode::PayloadTooLarge,
+            format!(
+                "File size {} exceeds cap {max_transfer} bytes",
+                req.size_bytes
+            ),
+        )
+        .with_ids(meta.request_id, meta.correlation_id));
+    }
+
+    let now = state.now_secs();
+    let reg = registry_for_device(&dev);
+    let safe_target =
+        FileTransferAuthorizer::authorize_path(&reg, &dev.device_id, &req.target_path, now)
+            .map_err(|e| {
+                let _ = state.db.append_audit_event(
+                    &meta.request_id,
+                    &meta.correlation_id,
+                    Some(&dev.device_id),
+                    "file_authorize",
+                    "rejected",
+                    &format!("{e:?}"),
+                );
+                map_connectivity_err(e)
+                    .with_ids(meta.request_id.clone(), meta.correlation_id.clone())
+            })?;
+
+    let transfer_id = format!("xfer-{}", Uuid::new_v4());
+    let staging_path = staging_dir.join(format!("{transfer_id}.part"));
+    let row = FileTransferRow {
+        transfer_id: transfer_id.clone(),
+        device_id: dev.device_id.clone(),
+        session_id: sess.session_id,
+        target_path: safe_target,
+        staging_path,
+        expected_sha256_hex: req.expected_sha256_hex.to_ascii_lowercase(),
+        max_bytes: req.size_bytes,
+        received_bytes: 0,
+        status: "authorized".to_string(),
+        created_at_secs: now,
+        updated_at_secs: now,
+    };
+    state.db.insert_file_transfer(&row)?;
+    let _ = state.db.append_audit_event(
+        &meta.request_id,
+        &meta.correlation_id,
+        Some(&dev.device_id),
+        "file_authorize",
+        "ok",
+        &format!("Authorized transfer {transfer_id}"),
+    );
+
+    Ok((
+        StatusCode::CREATED,
+        Json(serde_json::json!({
+            "ok": true,
+            "transfer_id": transfer_id,
+            "max_bytes": req.size_bytes,
+        })),
+    ))
+}
+
+async fn upload_file_transfer_handler(
+    State(state): State<Arc<ControlPlaneState>>,
+    Extension(meta): Extension<RequestMeta>,
+    headers: HeaderMap,
+    AxumPath(transfer_id): AxumPath<String>,
+    body: Bytes,
+) -> Result<Json<serde_json::Value>, ControlPlaneError> {
+    let (dev, _sess) =
+        state.require_device_session(&headers, &meta.request_id, &meta.correlation_id)?;
+    let xfer = state.db.get_file_transfer(&transfer_id)?.ok_or_else(|| {
+        ControlPlaneError::new(ControlPlaneErrorCode::NotFound, "Transfer not found")
+            .with_ids(meta.request_id.clone(), meta.correlation_id.clone())
+    })?;
+    if xfer.device_id != dev.device_id {
+        return Err(ControlPlaneError::new(
+            ControlPlaneErrorCode::Forbidden,
+            "Transfer belongs to another device",
+        )
+        .with_ids(meta.request_id, meta.correlation_id));
+    }
+    if xfer.status != "authorized" {
+        return Err(ControlPlaneError::new(
+            ControlPlaneErrorCode::Conflict,
+            format!("Transfer cannot accept upload (status={})", xfer.status),
+        )
+        .with_ids(meta.request_id, meta.correlation_id));
+    }
+    if body.len() as u64 > xfer.max_bytes {
+        return Err(ControlPlaneError::new(
+            ControlPlaneErrorCode::PayloadTooLarge,
+            "Uploaded bytes exceed authorized transfer size",
+        )
+        .with_ids(meta.request_id, meta.correlation_id));
+    }
+
+    let now = state.now_secs();
+    let reg = registry_for_device(&dev);
+    let safe_target =
+        FileTransferAuthorizer::authorize_path(&reg, &dev.device_id, &xfer.target_path, now)
+            .map_err(|e| {
+                map_connectivity_err(e)
+                    .with_ids(meta.request_id.clone(), meta.correlation_id.clone())
+            })?;
+
+    // Write partial payload to staging file first, then validate SHA-256 before moving to target.
+    if let Some(parent) = xfer.staging_path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    std::fs::write(&xfer.staging_path, &body).map_err(|e| {
+        ControlPlaneError::new(
+            ControlPlaneErrorCode::InternalError,
+            format!("Failed to write staging file: {e}"),
+        )
+    })?;
+
+    if let Err(err) = FileTransferAuthorizer::verify_file_sha256(&body, &xfer.expected_sha256_hex) {
+        let _ = std::fs::remove_file(&xfer.staging_path);
+        let _ =
+            state
+                .db
+                .update_file_transfer_status(&transfer_id, "failed", body.len() as u64, now);
+        let _ = state.db.append_audit_event(
+            &meta.request_id,
+            &meta.correlation_id,
+            Some(&dev.device_id),
+            "file_upload",
+            "rejected_integrity",
+            &format!("SHA-256 mismatch for {transfer_id}"),
+        );
+        return Err(map_connectivity_err(err).with_ids(meta.request_id, meta.correlation_id));
+    }
+
+    if let Some(parent) = safe_target.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| {
+            ControlPlaneError::new(ControlPlaneErrorCode::InternalError, e.to_string())
+        })?;
+    }
+    if std::fs::rename(&xfer.staging_path, &safe_target).is_err() {
+        std::fs::copy(&xfer.staging_path, &safe_target).map_err(|e| {
+            let _ = std::fs::remove_file(&xfer.staging_path);
+            ControlPlaneError::new(ControlPlaneErrorCode::InternalError, e.to_string())
+        })?;
+        let _ = std::fs::remove_file(&xfer.staging_path);
+    }
+    let _ = state
+        .db
+        .update_file_transfer_status(&transfer_id, "completed", body.len() as u64, now);
+    let _ = state.db.append_audit_event(
+        &meta.request_id,
+        &meta.correlation_id,
+        Some(&dev.device_id),
+        "file_upload",
+        "ok",
+        &format!(
+            "Completed verified transfer {transfer_id} bytes={}",
+            body.len()
+        ),
+    );
+
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "transfer_id": transfer_id,
+        "status": "completed",
+        "bytes_written": body.len(),
+    })))
+}
+
+async fn cancel_file_transfer_handler(
+    State(state): State<Arc<ControlPlaneState>>,
+    Extension(meta): Extension<RequestMeta>,
+    headers: HeaderMap,
+    AxumPath(transfer_id): AxumPath<String>,
+) -> Result<Json<serde_json::Value>, ControlPlaneError> {
+    let (dev, _sess) =
+        state.require_device_session(&headers, &meta.request_id, &meta.correlation_id)?;
+    let xfer = state.db.get_file_transfer(&transfer_id)?.ok_or_else(|| {
+        ControlPlaneError::new(ControlPlaneErrorCode::NotFound, "Transfer not found")
+            .with_ids(meta.request_id.clone(), meta.correlation_id.clone())
+    })?;
+    if xfer.device_id != dev.device_id {
+        return Err(ControlPlaneError::new(
+            ControlPlaneErrorCode::Forbidden,
+            "Transfer belongs to another device",
+        )
+        .with_ids(meta.request_id, meta.correlation_id));
+    }
+    let _ = std::fs::remove_file(&xfer.staging_path);
+    let now = state.now_secs();
+    let updated = state
+        .db
+        .update_file_transfer_status(&transfer_id, "cancelled", 0, now)?;
+    if !updated {
+        return Err(ControlPlaneError::new(
+            ControlPlaneErrorCode::Conflict,
+            "Transfer cannot be cancelled",
+        )
+        .with_ids(meta.request_id, meta.correlation_id));
+    }
+    let _ = state.db.append_audit_event(
+        &meta.request_id,
+        &meta.correlation_id,
+        Some(&dev.device_id),
+        "file_cancel",
+        "ok",
+        &format!("Cancelled transfer {transfer_id} and cleaned partial staging"),
+    );
+    Ok(Json(
+        serde_json::json!({ "ok": true, "status": "cancelled" }),
+    ))
+}
+
+#[derive(Deserialize)]
+pub struct ClipboardPolicyRequest {
+    pub opt_in_enabled: bool,
+}
+
+async fn set_clipboard_policy_handler(
+    State(state): State<Arc<ControlPlaneState>>,
+    Extension(meta): Extension<RequestMeta>,
+    headers: HeaderMap,
+    Json(req): Json<ClipboardPolicyRequest>,
+) -> Result<Json<serde_json::Value>, ControlPlaneError> {
+    state.require_admin_auth(&headers, &meta.request_id, &meta.correlation_id)?;
+    state
+        .config
+        .lock()
+        .expect("cfg lock")
+        .clipboard_opt_in_enabled = req.opt_in_enabled;
+    let _ = state.db.append_audit_event(
+        &meta.request_id,
+        &meta.correlation_id,
+        None,
+        "clipboard_policy",
+        "ok",
+        &format!("clipboard_opt_in_enabled={}", req.opt_in_enabled),
+    );
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "clipboard_opt_in_enabled": req.opt_in_enabled,
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct ClipboardAuthorizeRequest {
+    pub text: String,
+}
+
+async fn authorize_clipboard_handler(
+    State(state): State<Arc<ControlPlaneState>>,
+    Extension(meta): Extension<RequestMeta>,
+    headers: HeaderMap,
+    Json(req): Json<ClipboardAuthorizeRequest>,
+) -> Result<Json<serde_json::Value>, ControlPlaneError> {
+    let (dev, _sess) =
+        state.require_device_session(&headers, &meta.request_id, &meta.correlation_id)?;
+    let opt_in = state
+        .config
+        .lock()
+        .expect("cfg lock")
+        .clipboard_opt_in_enabled;
+    let gate = ClipboardSyncGate {
+        opt_in_enabled: opt_in,
+    };
+    let reg = registry_for_device(&dev);
+    let now = state.now_secs();
+    gate.authorize_sync(&reg, &dev.device_id, &req.text, now)
+        .map_err(|e| {
+            let _ = state.db.append_audit_event(
+                &meta.request_id,
+                &meta.correlation_id,
+                Some(&dev.device_id),
+                "clipboard_sync",
+                "rejected",
+                &format!("{e:?}"),
+            );
+            map_connectivity_err(e).with_ids(meta.request_id.clone(), meta.correlation_id.clone())
+        })?;
+
+    // Store ONLY content hash/length in audit log, NEVER raw clipboard text.
+    let digest = sha256_hex(req.text.as_bytes());
+    let _ = state.db.append_audit_event(
+        &meta.request_id,
+        &meta.correlation_id,
+        Some(&dev.device_id),
+        "clipboard_sync",
+        "ok",
+        &format!(
+            "Authorized clipboard sync bytes={} sha256={digest}",
+            req.text.len()
+        ),
+    );
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "authorized": true,
+        "bytes": req.text.len(),
+        "sha256": digest,
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct RequestPowerRequest {
+    pub action: PowerActionKind,
+}
+
+async fn request_power_action_handler(
+    State(state): State<Arc<ControlPlaneState>>,
+    Extension(meta): Extension<RequestMeta>,
+    headers: HeaderMap,
+    Json(req): Json<RequestPowerRequest>,
+) -> Result<(StatusCode, Json<serde_json::Value>), ControlPlaneError> {
+    let (dev, sess) =
+        state.require_device_session(&headers, &meta.request_id, &meta.correlation_id)?;
+    if !dev.permissions.system_actions {
+        let _ = state.db.append_audit_event(
+            &meta.request_id,
+            &meta.correlation_id,
+            Some(&dev.device_id),
+            "power_request",
+            "rejected",
+            "Device lacks system_actions permission",
+        );
+        return Err(ControlPlaneError::new(
+            ControlPlaneErrorCode::Forbidden,
+            "Device lacks system_actions permission",
+        )
+        .with_ids(meta.request_id, meta.correlation_id));
+    }
+
+    let raw_token = format!("pwr-{}", generate_random_hex(24)?);
+    let token_hash = sha256_hex(raw_token.as_bytes());
+    let now = state.now_secs();
+    let ttl = state
+        .config
+        .lock()
+        .expect("cfg lock")
+        .power_confirm_ttl_secs;
+    state.db.issue_power_token(&PowerTokenRow {
+        token_hash_hex: token_hash,
+        device_id: dev.device_id.clone(),
+        session_id: sess.session_id,
+        action: req.action,
+        issued_at_secs: now,
+        expires_at_secs: now + ttl,
+        consumed: false,
+    })?;
+    let _ = state.db.append_audit_event(
+        &meta.request_id,
+        &meta.correlation_id,
+        Some(&dev.device_id),
+        "power_request",
+        "ok",
+        &format!("Issued single-use power confirm token for {:?}", req.action),
+    );
+    Ok((
+        StatusCode::CREATED,
+        Json(serde_json::json!({
+            "ok": true,
+            "action": req.action,
+            "power_confirm_token": raw_token,
+            "expires_at_secs": now + ttl,
+        })),
+    ))
+}
+
+#[derive(Deserialize)]
+pub struct ConfirmPowerRequest {
+    pub power_confirm_token: String,
+}
+
+async fn confirm_power_action_handler(
+    State(state): State<Arc<ControlPlaneState>>,
+    Extension(meta): Extension<RequestMeta>,
+    headers: HeaderMap,
+    Json(req): Json<ConfirmPowerRequest>,
+) -> Result<Json<serde_json::Value>, ControlPlaneError> {
+    let (dev, _sess) =
+        state.require_device_session(&headers, &meta.request_id, &meta.correlation_id)?;
+    if !dev.permissions.system_actions {
+        return Err(ControlPlaneError::new(
+            ControlPlaneErrorCode::Forbidden,
+            "Device lacks system_actions permission",
+        )
+        .with_ids(meta.request_id, meta.correlation_id));
+    }
+    let token_hash = sha256_hex(req.power_confirm_token.trim().as_bytes());
+    let now = state.now_secs();
+    let action = state
+        .db
+        .consume_power_token(&token_hash, &dev.device_id, now)
+        .map_err(|e| {
+            let _ = state.db.append_audit_event(
+                &meta.request_id,
+                &meta.correlation_id,
+                Some(&dev.device_id),
+                "power_confirm",
+                "rejected",
+                &e.message,
+            );
+            e.with_ids(meta.request_id.clone(), meta.correlation_id.clone())
+        })?;
+    let _ = state.db.append_audit_event(
+        &meta.request_id,
+        &meta.correlation_id,
+        Some(&dev.device_id),
+        "power_confirm",
+        "ok",
+        &format!("Authorized {:?} via explicit 2-step token", action),
+    );
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "authorized_action": action,
+        "executed_os_power_command": false,
+    })))
 }
