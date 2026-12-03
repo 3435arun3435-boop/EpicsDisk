@@ -1,0 +1,28 @@
+[package]
+name = "nexadesk-control-plane"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "NexaDesk Phase 6 Secure Control Plane MVP (SQLite persistence, QR pairing, device registry, scoped sessions, file/clipboard/power gates, and TLS transport)"
+
+[dependencies]
+axum = { version = "0.8", features = ["json"] }
+getrandom = "0.3"
+hex = "0.4"
+nexadesk-client-core = { path = "../../crates/client-core" }
+nexadesk-host-manager = { path = "../../crates/host-manager" }
+rusqlite = { version = "0.34", features = ["bundled"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-pki-types = "1.11"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sha2 = "0.11"
+tokio = { version = "1.50", features = ["full"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "tls12"] }
+tracing = "0.1"
+uuid = { version = "1.16", features = ["v4"] }
+
+[dev-dependencies]
+http-body-util = "0.1"
+rcgen = "0.13"
+tower = { version = "0.5", features = ["util"] }

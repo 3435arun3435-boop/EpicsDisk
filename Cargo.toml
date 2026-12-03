@@ -5,6 +5,7 @@ members = [
     "crates/controller-core",
     "apps/desktop/src-tauri",
     "apps/macos/src-tauri",
+    "services/control-plane",
 ]
 resolver = "2"
 
