@@ -24,20 +24,6 @@ $ErrorActionPreference = 'Stop'
 $scriptDir = $PSScriptRoot
 . (Join-Path $scriptDir 'NexaDesk-Gaming-Common.ps1')
 
-function Resolve-NexaDeskAdbPath {
-    $cmd = Get-Command adb -ErrorAction SilentlyContinue
-    if ($cmd) { return $cmd.Source }
-    $candidates = @()
-    if ($env:ANDROID_HOME) { $candidates += (Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe') }
-    if ($env:ANDROID_SDK_ROOT) { $candidates += (Join-Path $env:ANDROID_SDK_ROOT 'platform-tools\adb.exe') }
-    $candidates += 'D:\Android\Sdk\platform-tools\adb.exe'
-    $candidates += (Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe')
-    foreach ($c in $candidates) {
-        if ($c -and (Test-Path $c -PathType Leaf)) { return $c }
-    }
-    return $null
-}
-
 function Redact-NexaDeskSensitiveText {
     param([AllowEmptyString()][string]$Text)
     if ([string]::IsNullOrEmpty($Text)) { return '' }
@@ -46,47 +32,6 @@ function Redact-NexaDeskSensitiveText {
     $redacted = [regex]::Replace($redacted, '-----BEGIN [A-Z0-9 ]+-----[\s\S]*?-----END [A-Z0-9 ]+-----', '[REDACTED_PEM_BLOCK]')
     $redacted = [regex]::Replace($redacted, '(?i)(Pairing PIN:\s*)\d{4,6}', '$1[REDACTED]')
     return $redacted
-}
-
-function Invoke-NativeCapture {
-    param(
-        [Parameter(Mandatory = $true)][string]$ExePath,
-        [string[]]$ArgList = @()
-    )
-    $prevPref = $ErrorActionPreference
-    $ErrorActionPreference = 'Continue'
-    try {
-        $lines = @(& $ExePath @ArgList 2>&1 | ForEach-Object { [string]$_ })
-        return [pscustomobject]@{
-            ExitCode = $LASTEXITCODE
-            Lines    = $lines
-        }
-    } finally {
-        $ErrorActionPreference = $prevPref
-    }
-}
-
-function Parse-AdbDevicesLines {
-    param([string[]]$Lines)
-    $rows = @()
-    foreach ($line in $Lines) {
-        $t = $line.Trim()
-        if (-not $t -or $t.StartsWith('List of devices') -or $t.StartsWith('*')) { continue }
-        $parts = $t -split '\s+'
-        if ($parts.Count -ge 2) {
-            $serial = $parts[0]
-            $state = $parts[1]
-            $modelMatch = [regex]::Match($t, 'model:(\S+)')
-            $model = if ($modelMatch.Success) { $modelMatch.Groups[1].Value } else { '' }
-            $rows += [pscustomobject]@{
-                Serial     = $serial
-                State      = $state
-                Authorized = ($state -eq 'device')
-                ModelHint  = $model
-            }
-        }
-    }
-    return $rows
 }
 
 function Test-IsTargetMotoG34 {

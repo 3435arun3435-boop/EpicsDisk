@@ -100,6 +100,7 @@ if ($latestReport -and (Test-Path (Join-Path $latestReport.FullName 'summary.jso
     Assert-True ($sum.schemaVersion -eq 'nexadesk.soak.v2') 'Soak collector emits nexadesk.soak.v2 schema'
     Assert-True ($sum.networkStats.clientIpProbe -ne '127.0.0.1') 'Soak collector never fabricates 127.0.0.1 as ClientIp'
     Assert-True ($sum.sampleCount -ge 1) 'Soak collector records >= 1 sample at 1s interval'
+    Assert-True ($sum.collectionGapCount -eq 0 -and $sum.stutterCooldownSeconds -eq 30) 'Soak collector achieves zero collection gaps and records cooldown metadata'
     Remove-Item -Path $latestReport.FullName -Recurse -Force -ErrorAction SilentlyContinue
 } else {
     Assert-True $false 'Soak collector produced summary.json'
@@ -130,6 +131,33 @@ Assert-True ($physRes.schemaVersion -eq 'nexadesk.android.physical.v1') 'Physica
 Assert-True ($physRes.apk.Exists -eq $true -and $physRes.apk.Sha256.Length -eq 64) 'Physical harness verifies APK SHA-256'
 Assert-True (Test-Path $physRes.redactedLogPath -PathType Leaf) 'Physical harness writes redacted log file'
 Remove-Item -Path $physTemp -Recurse -Force -ErrorAction SilentlyContinue
+
+# 7. Real-session regression checks: stutter cooldown deduplication + cold ADB IP parsing + zero-gap soak run
+$tracker = New-NexaDeskStutterTracker -CooldownSeconds 30
+$t0 = [datetime]'2026-12-03T00:20:00Z'
+$added1 = Add-NexaDeskStutterWithCooldown -Tracker $tracker -Timestamp $t0 -Cause 'VRAM_PRESSURE' -Confidence 'HIGH' -Observed 'vram=89%' -Recommendation 'Lower textures'
+$added2 = Add-NexaDeskStutterWithCooldown -Tracker $tracker -Timestamp ($t0.AddSeconds(1)) -Cause 'VRAM_PRESSURE' -Confidence 'HIGH' -Observed 'vram=90%' -Recommendation 'Lower textures'
+$added3 = Add-NexaDeskStutterWithCooldown -Tracker $tracker -Timestamp ($t0.AddSeconds(31)) -Cause 'VRAM_PRESSURE' -Confidence 'HIGH' -Observed 'vram=91%' -Recommendation 'Lower textures'
+$addedAcute1 = Add-NexaDeskStutterWithCooldown -Tracker $tracker -Timestamp ($t0.AddSeconds(2)) -Cause 'NVENC_ENCODING_BOTTLENECK' -Confidence 'HIGH' -Observed 'nvenc_delta=1' -Recommendation 'Disable Auto HDR'
+$addedAcute2 = Add-NexaDeskStutterWithCooldown -Tracker $tracker -Timestamp ($t0.AddSeconds(3)) -Cause 'NVENC_ENCODING_BOTTLENECK' -Confidence 'HIGH' -Observed 'nvenc_delta=1' -Recommendation 'Disable Auto HDR'
+Assert-True ($added1 -eq $true -and $added2 -eq $false -and $added3 -eq $true) 'Sustained VRAM_PRESSURE deduplicates within 30s cooldown and re-emits after expiry'
+Assert-True ($addedAcute1 -eq $true -and $addedAcute2 -eq $true) 'Acute NVENC_ENCODING_BOTTLENECK bursts are never suppressed by cooldown'
+Assert-True ($tracker.SuppressedCount -eq 1 -and $tracker.Events.Count -eq 4) 'Tracker counts suppressed VRAM duplicates accurately'
+
+$parsedWirelessIp = Resolve-NexaDeskAdbIpFromLines -DevicesOutput @(
+    '* daemon not running; starting now at tcp:5037',
+    '* daemon started successfully',
+    'List of devices attached',
+    '10.89.21.104:5555      device product:fogos_g model:moto_g34_5G device:fogos transport_id:4'
+) -IpCommandOutput @()
+Assert-True ($parsedWirelessIp.ClientIp -eq '10.89.21.104' -and $parsedWirelessIp.Source -eq 'adb-wireless-autodiscovered') 'Cold ADB daemon stderr does not block wireless ADB client IP auto-discovery'
+
+$parsedUsbWlanIp = Resolve-NexaDeskAdbIpFromLines -DevicesOutput @(
+    'ZA222JHFMZ device product:fogos_g model:moto_g34_5G'
+) -IpCommandOutput @(
+    '    inet 10.89.21.104/24 brd 10.89.21.255 scope global dynamic noprefixroute wlan0'
+)
+Assert-True ($parsedUsbWlanIp.ClientIp -eq '10.89.21.104' -and $parsedUsbWlanIp.Source -eq 'adb-wlan0-autodiscovered') 'Extracts private IPv4 cleanly from USB ADB wlan0 interface'
 
 Write-Host ''
 Write-Host ("POWERSHELL_TESTS_SUMMARY: PASSED={0} FAILED={1}" -f $passed, $failed)

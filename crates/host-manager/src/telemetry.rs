@@ -64,6 +64,12 @@ pub struct ClientOverlayMetrics {
     pub render_time_ms: Option<f32>,
     pub stream_fps: Option<f32>,
     pub audio_drops: Option<u32>,
+    #[serde(default)]
+    pub pending_audio_ms: Option<u32>,
+    #[serde(default)]
+    pub client_skin_temp_c: Option<f32>,
+    #[serde(default)]
+    pub client_skin_throttle_c: Option<f32>,
 }
 
 /// Measured network probe summary for a single host interface/path.

@@ -125,20 +125,10 @@ if (-not $SunshineLogPath) {
 $clientIpSource = if ($ClientIp) { 'explicit' } else { 'none' }
 if (-not $ClientIp) {
     try {
-        $adbExe = if ($env:ANDROID_HOME) { Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe' } else { '' }
-        if (-not $adbExe -or -not (Test-Path $adbExe)) { $adbExe = 'D:\Android\Sdk\platform-tools\adb.exe' }
-        if (Test-Path $adbExe -PathType Leaf) {
-            $adbAttached = @(& $adbExe devices 2>$null | Where-Object { $_ -match '^\S+\s+device$' })
-            if ($adbAttached.Count -ge 1) {
-                $wlanLine = & $adbExe shell "ip addr show wlan0 2>/dev/null | grep 'inet '" 2>$null | Select-Object -First 1
-                if ($wlanLine -and $wlanLine -match 'inet\s+(\d+\.\d+\.\d+\.\d+)/') {
-                    $candIp = $Matches[1]
-                    if ($candIp -ne '127.0.0.1' -and (Test-PrivateIPv4 -Ip $candIp)) {
-                        $ClientIp = $candIp
-                        $clientIpSource = 'adb-wlan0-autodiscovered'
-                    }
-                }
-            }
+        $adbProbe = Get-NexaDeskAdbClientIp
+        if ($adbProbe.ClientIp) {
+            $ClientIp = $adbProbe.ClientIp
+            $clientIpSource = $adbProbe.Source
         }
     } catch { }
 }
@@ -179,11 +169,13 @@ Write-Host 'Play your game naturally on Android Moonlight. Tap Mark-NexaDesk-Inc
     Set-Content -Path $csvPath -Encoding UTF8
 
 $samples = New-Object System.Collections.Generic.List[object]
-$stutters = New-Object System.Collections.Generic.List[object]
+$stutterTracker = New-NexaDeskStutterTracker -CooldownSeconds 30
+$stutters = $stutterTracker.Events
 $rtts = New-Object System.Collections.Generic.List[double]
 $loopOverheads = New-Object System.Collections.Generic.List[double]
 $pingFailCount = 0
 $pingTotalCount = 0
+$consecutivePingFails = 0
 $collectionGapCount = 0
 $maxSampleGapMs = 0.0
 $totalNvencTimeouts = 0
@@ -205,7 +197,34 @@ $ctrlCount = 0
 $sunExeInfo = Find-NexaDeskSunshine
 $startTime = Get-Date
 $prevSampleAt = $null
+$nextTickAt = $startTime.AddSeconds($IntervalSeconds)
 $deadline = if ($DurationSeconds -gt 0) { $startTime.AddSeconds($DurationSeconds) } else { $startTime.AddMinutes($DurationMinutes) }
+
+# Run slow WMI (Get-PnpDevice) and EventLog (Get-WinEvent) checks asynchronously outside the 1s sample loop
+$slowProbeScript = {
+    param([datetime]$SinceUtc)
+    $vb = $false
+    $ctrl = 0
+    $hdr = 0
+    try {
+        $vb = [bool](Get-PnpDevice -Class MEDIA -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'OK' -and $_.FriendlyName -match 'VB-Audio|Virtual Cable' })
+    } catch { }
+    try {
+        $ctrl = @(Get-PnpDevice -Class HIDClass,System,Xbox360Peripherals -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'OK' -and $_.FriendlyName -match 'Xbox 360 Controller|XINPUT' }).Count
+    } catch { }
+    try {
+        $hdr = @(Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Display'; Id=4125; StartTime=$SinceUtc} -ErrorAction SilentlyContinue).Count
+    } catch { }
+    return [pscustomobject]@{
+        VbCableOk    = $vb
+        CtrlCount    = $ctrl
+        Hdr4125Delta = $hdr
+        CheckedAtUtc = (Get-Date)
+    }
+}
+$slowPs = $null
+$slowHandle = $null
+$lastSlowStartAt = [datetime]::MinValue
 
 try {
     while ((Get-Date) -lt $deadline) {
@@ -225,13 +244,9 @@ try {
             if ($gapMs -gt $maxSampleGapMs) { $maxSampleGapMs = $gapMs }
             if ($gapMs -gt ([double]$IntervalSeconds * 2500.0)) {
                 $collectionGapCount++
-                $stutters.Add([ordered]@{
-                    timestampUtc   = $nowUtc
-                    cause          = 'COLLECTION_GAP'
-                    confidence     = 'HIGH'
-                    observed       = "sample_gap_ms=$gapMs (expected <= $($IntervalSeconds * 1000) ms)"
-                    recommendation = 'Check Windows CPU contention or blocking probe during soak loop.'
-                })
+                [void](Add-NexaDeskStutterWithCooldown -Tracker $stutterTracker -Timestamp $now -Cause 'COLLECTION_GAP' -Confidence 'HIGH' `
+                    -Observed "sample_gap_ms=$gapMs (expected <= $($IntervalSeconds * 1000) ms)" `
+                    -Recommendation 'Check Windows CPU contention or blocking probe during soak loop.')
             }
         }
         $prevSampleAt = $now
@@ -282,14 +297,35 @@ try {
             } catch { }
         }
 
-        # 4. Audio/controller PNP check throttled every 15 ticks (~15s) to keep 1s loop fast
-        if (($tick % 15) -eq 0) {
+        # 4. Non-blocking background poll of slow WMI PnP + Event 4125 checks (~12s cadence)
+        $hdr4125Delta = 0
+        if ($null -ne $slowPs -and $null -ne $slowHandle -and $slowHandle.IsCompleted) {
             try {
-                $vb = Get-PnpDevice -Class MEDIA -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'OK' -and $_.FriendlyName -match 'VB-Audio|Virtual Cable' }
-                $vbCableOk = [bool]$vb
-                $pads = @(Get-PnpDevice -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'OK' -and $_.FriendlyName -match 'Xbox 360 Controller|XINPUT' })
-                $ctrlCount = $pads.Count
+                $probeOut = $slowPs.EndInvoke($slowHandle) | Select-Object -Last 1
+                if ($probeOut) {
+                    $vbCableOk = [bool]$probeOut.VbCableOk
+                    $ctrlCount = [int]$probeOut.CtrlCount
+                    $hdr4125Delta = [int]$probeOut.Hdr4125Delta
+                    $totalHdr4125 += $hdr4125Delta
+                    $lastHdrCheck = $probeOut.CheckedAtUtc
+                }
             } catch { }
+            finally {
+                $slowPs.Dispose()
+                $slowPs = $null
+                $slowHandle = $null
+            }
+        }
+        if ($null -eq $slowPs -and ($now - $lastSlowStartAt).TotalSeconds -ge 12) {
+            try {
+                $lastSlowStartAt = $now
+                $slowPs = [powershell]::Create()
+                [void]$slowPs.AddScript($slowProbeScript).AddArgument($lastHdrCheck)
+                $slowHandle = $slowPs.BeginInvoke()
+            } catch {
+                if ($slowPs) { $slowPs.Dispose(); $slowPs = $null }
+                $slowHandle = $null
+            }
         }
 
         # 5. Game process check (explicit only; never fabricates FPS)
@@ -317,21 +353,24 @@ try {
             $pingTotalCount++
             try {
                 $ping = New-Object System.Net.NetworkInformation.Ping
-                $reply = $ping.Send($ClientIp, 800)
+                $reply = $ping.Send($ClientIp, 450)
                 if ($reply.Status -eq [System.Net.NetworkInformation.IPStatus]::Success) {
                     $clientRtt = [double]$reply.RoundtripTime
                     $rtts.Add($clientRtt)
+                    $consecutivePingFails = 0
                 } else {
                     $pingFailCount++
+                    $consecutivePingFails++
                 }
                 $ping.Dispose()
             } catch {
                 $pingFailCount++
+                $consecutivePingFails++
             }
         }
 
-        # 7. Read-only tail of Sunshine log anomalies & Event 4125 Auto-HDR transitions
-        $nvTimeoutDelta = 0; $wsa10055Delta = 0; $activeSess = if ($sunUdpActive) { 1 } else { 0 }; $hdr4125Delta = 0
+        # 7. Read-only tail of Sunshine log anomalies (Event 4125 checked asynchronously in step 4)
+        $nvTimeoutDelta = 0; $wsa10055Delta = 0; $activeSess = if ($sunUdpActive) { 1 } else { 0 }
         if ($sunUdpActive -and $maxObservedSessions -lt 1) { $maxObservedSessions = 1 }
         if ($SunshineLogPath -and (Test-Path $SunshineLogPath -PathType Leaf)) {
             try {
@@ -358,64 +397,52 @@ try {
                 }
             } catch { }
         }
-        if (($tick % 10) -eq 0) {
-            try {
-                $ev = @(Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Display'; Id=4125; StartTime=$lastHdrCheck} -ErrorAction SilentlyContinue)
-                $hdr4125Delta = $ev.Count
-                $totalHdr4125 += $hdr4125Delta
-                $lastHdrCheck = $now
-            } catch { }
-        }
 
-        # 8. Event classification
+        # 8. Event classification (acute spikes recorded immediately; sustained thresholds deduplicated via 30s cooldown)
         if ($nvTimeoutDelta -gt 0) {
-            $stutters.Add([ordered]@{
-                timestampUtc = $nowUtc; cause = 'NVENC_ENCODING_BOTTLENECK'; confidence = 'HIGH'
-                observed = "nvenc_encode_wait_timeout_delta=$nvTimeoutDelta, active_sessions=$activeSess"
-                recommendation = 'Limit stream to 1 active client on GTX 1650 and disable Windows Auto HDR if Event 4125 coincides.'
-            })
+            $nvRec = if ($activeSess -le 1) {
+                'Single-client NvEnc timeout (often at game launch / Auto HDR DXGI transition): disable Windows Auto HDR and lower game VRAM below 85%.'
+            } else {
+                'Limit stream to 1 active client on GTX 1650 and disable Windows Auto HDR if Event 4125 coincides.'
+            }
+            [void](Add-NexaDeskStutterWithCooldown -Tracker $stutterTracker -Timestamp $now -Cause 'NVENC_ENCODING_BOTTLENECK' -Confidence 'HIGH' `
+                -Observed "nvenc_encode_wait_timeout_delta=$nvTimeoutDelta, active_sessions=$activeSess" `
+                -Recommendation $nvRec)
         }
         if ($wsa10055Delta -gt 0) {
-            $stutters.Add([ordered]@{
-                timestampUtc = $nowUtc; cause = 'NETWORK_CONGESTION'; confidence = 'HIGH'
-                observed = "wsasend_10055_delta=$wsa10055Delta"
-                recommendation = 'Kernel UDP send buffer exhausted (WSAENOBUFS 10055): ensure single client and cap 2.4 GHz bitrate <= 8 Mbps.'
-            })
+            [void](Add-NexaDeskStutterWithCooldown -Tracker $stutterTracker -Timestamp $now -Cause 'NETWORK_CONGESTION' -Confidence 'HIGH' `
+                -Observed "wsasend_10055_delta=$wsa10055Delta" `
+                -Recommendation 'Kernel UDP send buffer exhausted (WSAENOBUFS 10055): ensure single client and cap 2.4 GHz bitrate <= 8 Mbps.')
+        }
+        if ($consecutivePingFails -ge 2) {
+            [void](Add-NexaDeskStutterWithCooldown -Tracker $stutterTracker -Timestamp $now -Cause 'NETWORK_PACKET_LOSS' -Confidence 'HIGH' `
+                -Observed "consecutive_ping_timeouts=$consecutivePingFails on $ClientIp" `
+                -Recommendation 'Client Wi-Fi temporarily unresponsive; move to 5 GHz / Ethernet or lower stream bitrate.')
         }
         if ($null -ne $vramPct -and $vramPct -ge 88.0) {
-            $stutters.Add([ordered]@{
-                timestampUtc = $nowUtc; cause = 'VRAM_PRESSURE'; confidence = 'HIGH'
-                observed = "vram_pressure_pct=$vramPct% (${vramUsed}/${vramTotal} MB)"
-                recommendation = 'Lower in-game textures/resolution or close browser GPU tabs.'
-            })
+            [void](Add-NexaDeskStutterWithCooldown -Tracker $stutterTracker -Timestamp $now -Cause 'VRAM_PRESSURE' -Confidence 'HIGH' `
+                -Observed "vram_pressure_pct=$vramPct% (${vramUsed}/${vramTotal} MB)" `
+                -Recommendation 'Lower in-game textures/resolution or close browser GPU tabs.')
         }
         if ($null -ne $gpuTemp -and $gpuTemp -ge 84.0) {
-            $stutters.Add([ordered]@{
-                timestampUtc = $nowUtc; cause = 'THERMAL_OR_POWER_THROTTLING'; confidence = 'HIGH'
-                observed = "gpu_temp_c=$gpuTemp"
-                recommendation = 'Improve cooling or cap game FPS.'
-            })
+            [void](Add-NexaDeskStutterWithCooldown -Tracker $stutterTracker -Timestamp $now -Cause 'THERMAL_OR_POWER_THROTTLING' -Confidence 'HIGH' `
+                -Observed "gpu_temp_c=$gpuTemp" `
+                -Recommendation 'Improve cooling or cap game FPS.')
         }
         if ($null -ne $nvencUtil -and $nvencUtil -ge 85) {
-            $stutters.Add([ordered]@{
-                timestampUtc = $nowUtc; cause = 'NVENC_ENCODING_BOTTLENECK'; confidence = 'HIGH'
-                observed = "nvenc_util_pct=$nvencUtil%"
-                recommendation = 'Lower stream target resolution/FPS cleanly.'
-            })
+            [void](Add-NexaDeskStutterWithCooldown -Tracker $stutterTracker -Timestamp $now -Cause 'NVENC_ENCODING_BOTTLENECK' -Confidence 'HIGH' `
+                -Observed "nvenc_util_pct=$nvencUtil%" `
+                -Recommendation 'Lower stream target resolution/FPS cleanly.')
         }
         if ($null -ne $clientRtt -and $clientRtt -ge 50.0) {
-            $stutters.Add([ordered]@{
-                timestampUtc = $nowUtc; cause = 'NETWORK_JITTER'; confidence = 'MEDIUM'
-                observed = "client_rtt_ms=$clientRtt on $ClientIp"
-                recommendation = 'Enable Audio FX ON, keep bitrate 8-10 Mbps on 2.4 GHz Wi-Fi, or move closer/use Ethernet.'
-            })
+            [void](Add-NexaDeskStutterWithCooldown -Tracker $stutterTracker -Timestamp $now -Cause 'NETWORK_JITTER' -Confidence 'MEDIUM' `
+                -Observed "client_rtt_ms=$clientRtt on $ClientIp" `
+                -Recommendation 'Enable Audio FX ON, keep bitrate 8-10 Mbps on 2.4 GHz Wi-Fi, or move closer/use Ethernet.')
         }
         if (-not $sunPid) {
-            $stutters.Add([ordered]@{
-                timestampUtc = $nowUtc; cause = 'UNKNOWN'; confidence = 'HIGH'
-                observed = 'sunshine_running=false'
-                recommendation = 'Sunshine exited or was stopped during soak test.'
-            })
+            [void](Add-NexaDeskStutterWithCooldown -Tracker $stutterTracker -Timestamp $now -Cause 'UNKNOWN' -Confidence 'HIGH' `
+                -Observed 'sunshine_running=false' `
+                -Recommendation 'Sunshine exited or was stopped during soak test.')
         }
 
         $loopSw.Stop()
@@ -449,10 +476,12 @@ try {
         Add-Content -Path $csvPath -Value $csvLine -Encoding UTF8
 
         $tick++
-        $sleepMs = [int]([math]::Max(100, ($IntervalSeconds * 1000) - [int]$loopOverMs))
-        Start-Sleep -Milliseconds $sleepMs
+        $sleepMs = [int]($nextTickAt - (Get-Date)).TotalMilliseconds
+        while ($nextTickAt -le (Get-Date)) { $nextTickAt = $nextTickAt.AddSeconds($IntervalSeconds) }
+        if ($sleepMs -gt 50) { Start-Sleep -Milliseconds $sleepMs }
     }
 } finally {
+    if ($slowPs) { try { $slowPs.Dispose() } catch { } }
     $avgRtt = $null; $medRtt = $null; $p95Rtt = $null; $jitterRtt = $null; $lossPct = $null
     if ($pingTotalCount -gt 0) {
         $lossPct = [math]::Round(($pingFailCount / $pingTotalCount) * 100.0, 2)
@@ -488,6 +517,8 @@ try {
         intervalSeconds        = $IntervalSeconds
         sampleCount            = $samples.Count
         stutterEventCount      = $stutters.Count
+        stutterCooldownSeconds = $stutterTracker.CooldownSeconds
+        suppressedDuplicateEvents = $stutterTracker.SuppressedCount
         collectionGapCount     = $collectionGapCount
         maxSampleGapMs         = $maxSampleGapMs
         avgLoopOverheadMs      = if ($loopOverheads.Count -gt 0) { [math]::Round([double]($loopOverheads | Measure-Object -Average).Average, 1) } else { $null }

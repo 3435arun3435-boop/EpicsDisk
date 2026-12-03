@@ -418,3 +418,151 @@ function Show-NexaDeskBalloon {
         # Ignore UI notification failures in non-interactive sessions.
     }
 }
+
+function Resolve-NexaDeskAdbPath {
+    $cmd = Get-Command adb -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    $candidates = @()
+    if ($env:ANDROID_HOME) { $candidates += (Join-Path $env:ANDROID_HOME 'platform-tools\adb.exe') }
+    if ($env:ANDROID_SDK_ROOT) { $candidates += (Join-Path $env:ANDROID_SDK_ROOT 'platform-tools\adb.exe') }
+    $candidates += 'D:\Android\Sdk\platform-tools\adb.exe'
+    $candidates += (Join-Path $env:LOCALAPPDATA 'Android\Sdk\platform-tools\adb.exe')
+    foreach ($c in $candidates) {
+        if ($c -and (Test-Path $c -PathType Leaf)) { return $c }
+    }
+    return $null
+}
+
+function Invoke-NativeCapture {
+    param(
+        [Parameter(Mandatory = $true)][string]$ExePath,
+        [string[]]$ArgList = @()
+    )
+    $prevPref = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $lines = @(& $ExePath @ArgList 2>&1 | ForEach-Object { [string]$_ })
+        return [pscustomobject]@{
+            ExitCode = $LASTEXITCODE
+            Lines    = $lines
+        }
+    } finally {
+        $ErrorActionPreference = $prevPref
+    }
+}
+
+function Parse-AdbDevicesLines {
+    param([string[]]$Lines)
+    $rows = @()
+    foreach ($line in $Lines) {
+        $t = $line.Trim()
+        if (-not $t -or $t.StartsWith('List of devices') -or $t.StartsWith('*')) { continue }
+        $parts = $t -split '\s+'
+        if ($parts.Count -ge 2) {
+            $serial = $parts[0]
+            $state = $parts[1]
+            $modelMatch = [regex]::Match($t, 'model:(\S+)')
+            $model = if ($modelMatch.Success) { $modelMatch.Groups[1].Value } else { '' }
+            $rows += [pscustomobject]@{
+                Serial     = $serial
+                State      = $state
+                Authorized = ($state -eq 'device')
+                ModelHint  = $model
+            }
+        }
+    }
+    return $rows
+}
+
+function Resolve-NexaDeskAdbIpFromLines {
+    param(
+        [string[]]$DevicesOutput = @(),
+        [string[]]$IpCommandOutput = @()
+    )
+    $authorized = @(Parse-AdbDevicesLines -Lines $DevicesOutput | Where-Object { $_.Authorized })
+    if ($authorized.Count -eq 0) {
+        return [pscustomobject]@{ ClientIp = ''; Source = 'none'; Serial = '' }
+    }
+    foreach ($dev in $authorized) {
+        if ($dev.Serial -match '^(\d+\.\d+\.\d+\.\d+):\d+$') {
+            $cand = $Matches[1]
+            if ($cand -ne '127.0.0.1' -and (Test-PrivateIPv4 -Ip $cand)) {
+                return [pscustomobject]@{ ClientIp = $cand; Source = 'adb-wireless-autodiscovered'; Serial = $dev.Serial }
+            }
+        }
+    }
+    $targetSerial = $authorized[0].Serial
+    foreach ($line in $IpCommandOutput) {
+        if ($line -match 'inet\s+(\d+\.\d+\.\d+\.\d+)/') {
+            $cand = $Matches[1]
+            if ($cand -ne '127.0.0.1' -and (Test-PrivateIPv4 -Ip $cand)) {
+                return [pscustomobject]@{ ClientIp = $cand; Source = 'adb-wlan0-autodiscovered'; Serial = $targetSerial }
+            }
+        }
+        if ($line -match '\bsrc\s+(\d+\.\d+\.\d+\.\d+)\b') {
+            $cand = $Matches[1]
+            if ($cand -ne '127.0.0.1' -and (Test-PrivateIPv4 -Ip $cand)) {
+                return [pscustomobject]@{ ClientIp = $cand; Source = 'adb-route-autodiscovered'; Serial = $targetSerial }
+            }
+        }
+    }
+    return [pscustomobject]@{ ClientIp = ''; Source = 'none'; Serial = $targetSerial }
+}
+
+function Get-NexaDeskAdbClientIp {
+    param([string]$AdbExePath = '')
+    $adb = if ($AdbExePath) { $AdbExePath } else { Resolve-NexaDeskAdbPath }
+    if (-not $adb -or -not (Test-Path $adb -PathType Leaf)) {
+        return [pscustomobject]@{ ClientIp = ''; Source = 'none'; Serial = '' }
+    }
+    $null = Invoke-NativeCapture -ExePath $adb -ArgList @('start-server')
+    $devCap = Invoke-NativeCapture -ExePath $adb -ArgList @('devices', '-l')
+    $first = Resolve-NexaDeskAdbIpFromLines -DevicesOutput $devCap.Lines -IpCommandOutput @()
+    if ($first.ClientIp) { return $first }
+    if (-not $first.Serial) { return $first }
+
+    $ipCap = Invoke-NativeCapture -ExePath $adb -ArgList @('-s', $first.Serial, 'shell', 'ip -4 addr show wlan0; ip -4 route get 1.1.1.1')
+    return (Resolve-NexaDeskAdbIpFromLines -DevicesOutput $devCap.Lines -IpCommandOutput $ipCap.Lines)
+}
+
+function New-NexaDeskStutterTracker {
+    param([int]$CooldownSeconds = 30)
+    return [pscustomobject]@{
+        CooldownSeconds = $CooldownSeconds
+        SustainedCauses = @('VRAM_PRESSURE', 'THERMAL_OR_POWER_THROTTLING', 'NVENC_UTIL_HIGH')
+        LastEmittedUtc  = @{}
+        Events          = (New-Object System.Collections.Generic.List[object])
+        SuppressedCount = 0
+    }
+}
+
+function Add-NexaDeskStutterWithCooldown {
+    param(
+        [Parameter(Mandatory = $true)]$Tracker,
+        [Parameter(Mandatory = $true)][datetime]$Timestamp,
+        [Parameter(Mandatory = $true)][string]$Cause,
+        [Parameter(Mandatory = $true)][string]$Confidence,
+        [Parameter(Mandatory = $true)][string]$Observed,
+        [Parameter(Mandatory = $true)][string]$Recommendation
+    )
+    $utc = $Timestamp.ToUniversalTime()
+    $isSustained = $Tracker.SustainedCauses -contains $Cause
+    if ($isSustained -and $Tracker.LastEmittedUtc.ContainsKey($Cause)) {
+        $elapsed = ($utc - $Tracker.LastEmittedUtc[$Cause]).TotalSeconds
+        if ($elapsed -lt $Tracker.CooldownSeconds) {
+            $Tracker.SuppressedCount++
+            return $false
+        }
+    }
+    if ($isSustained) {
+        $Tracker.LastEmittedUtc[$Cause] = $utc
+    }
+    $Tracker.Events.Add([ordered]@{
+        timestampUtc   = $utc.ToString('o')
+        cause          = $Cause
+        confidence     = $Confidence
+        observed       = $Observed
+        recommendation = $Recommendation
+    })
+    return $true
+}

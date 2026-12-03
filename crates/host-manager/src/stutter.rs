@@ -243,15 +243,43 @@ pub fn classify_session_stutter_events(
                 });
             }
         }
-        if let Some(drops) = c.audio_drops {
-            if drops > 0 {
+        if c.audio_drops.is_some_and(|d| d > 0) || c.pending_audio_ms.is_some_and(|ms| ms >= 80) {
+            let drops_str = c
+                .audio_drops
+                .map_or_else(|| "none".to_string(), |d| d.to_string());
+            let pending_str = c
+                .pending_audio_ms
+                .map_or_else(|| "none".to_string(), |ms| ms.to_string());
+            events.push(StutterEvent {
+                timestamp_epoch_ms: ts,
+                cause: StutterCause::AudioBufferUnderrun,
+                confidence: ConfidenceLevel::High,
+                observed_metric: format!(
+                    "client_audio_drops={drops_str}, pending_audio_ms={pending_str}"
+                ),
+                recommended_correction:
+                    "Enable Moonlight Audio FX = ON and cap bitrate at 8-10 Mbps on 2.4 GHz Wi-Fi."
+                        .to_string(),
+                correction_applied: false,
+                before_after: None,
+            });
+        }
+        if let Some(skin_c) = c.client_skin_temp_c {
+            let throttle_c = c.client_skin_throttle_c.unwrap_or(43.0);
+            if skin_c >= (throttle_c - 0.5) {
                 events.push(StutterEvent {
                     timestamp_epoch_ms: ts,
-                    cause: StutterCause::AudioBufferUnderrun,
-                    confidence: ConfidenceLevel::High,
-                    observed_metric: format!("client_audio_drops={drops}"),
+                    cause: StutterCause::ThermalOrPowerThrottling,
+                    confidence: if skin_c >= (throttle_c - 0.1) {
+                        ConfidenceLevel::High
+                    } else {
+                        ConfidenceLevel::Medium
+                    },
+                    observed_metric: format!(
+                        "client_skin_temp_c={skin_c:.3}C (throttle_c={throttle_c:.1}C)"
+                    ),
                     recommended_correction:
-                        "Enable Moonlight Audio FX = ON and cap bitrate at 8-10 Mbps on 2.4 GHz Wi-Fi."
+                        "Phone skin temperature is near thermal throttling limit; lower stream bitrate/FPS or avoid discharging below 20% while gaming."
                             .to_string(),
                     correction_applied: false,
                     before_after: None,
@@ -293,6 +321,13 @@ pub fn classify_session_stutter_events(
         if diag.nvenc_encode_timeout_count > 0
             || (diag.max_concurrent_sessions > 1 && diag.encoder_recreate_count > 0)
         {
+            let recommendation = if diag.max_concurrent_sessions <= 1
+                && diag.hdr_capture_format_detected
+            {
+                "Single-client startup/HDR encoder timeout detected on DXGI_FORMAT_R16G16B16A16_FLOAT; disable Windows Auto HDR or lock SDR capture before launching high-VRAM games on GTX 1650."
+            } else {
+                "Limit streaming to 1 active Moonlight client at a time on GTX 1650 and disable Windows Auto HDR if encoder timeouts coincide with Display 4125 mode switches."
+            };
             events.push(StutterEvent {
                 timestamp_epoch_ms: ts,
                 cause: StutterCause::NvencEncodingBottleneck,
@@ -304,9 +339,7 @@ pub fn classify_session_stutter_events(
                     diag.max_concurrent_sessions,
                     diag.hdr_capture_format_detected
                 ),
-                recommended_correction:
-                    "Limit streaming to 1 active Moonlight client at a time on GTX 1650 and disable Windows Auto HDR if encoder timeouts coincide with Display 4125 mode switches."
-                        .to_string(),
+                recommended_correction: recommendation.to_string(),
                 correction_applied: false,
                 before_after: None,
             });

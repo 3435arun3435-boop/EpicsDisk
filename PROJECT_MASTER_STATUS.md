@@ -3,8 +3,8 @@
 **Last Reconciled:** 2026-12-03 *(preserving `2026-11-30` Milestone 2 & Phase 3 historical backups)*  
 **Canonical GitHub Repository:** `https://github.com/3435arun3435-boop/EpicsDisk.git`  
 **Active Development Branch:** `phase-4/android-real-gaming-integration` (`phase-4/client-applications` & `phase-5/controller-gaming` at `eb0f0b8`; `phase-3/native-host-manager` preserved at `949de0ed`)  
-**Verified CI Run (`664440b`):** GitHub Actions `#46990905766` — **4/4 Jobs PASS** (`frontend-clients`, `rust-workspace (windows-latest)`, `rust-workspace (macos-latest)`, `android-client`)  
-**Overall Project Gate:** **NOT `PRODUCTION READY` — Software/Unit Verified (`UNIT VERIFIED` / In-Process Crypto Integration) | `PHYSICAL VALIDATION PENDING` (`G-1 = INCONCLUSIVE`; Moto G34 pending; Apple HW `BLOCKED`)**
+**Verified CI Run (`b0a758e`):** GitHub Actions `#46999318994` — **4/4 Jobs PASS** (`frontend-clients`, `rust-workspace (windows-latest)`, `rust-workspace (macos-latest)`, `android-client`)  
+**Overall Project Gate:** **NOT `PRODUCTION READY` — Software/Unit Verified (`UNIT VERIFIED` / In-Process Crypto Integration) | Live Diagnostic Capture `20261203-054750` Analyzed (`1039s` `tlou-i.exe`) -> Collector & Classifier Hardened; Formal `G-1..G-4` `PHYSICAL VALIDATION PENDING` (Apple HW `BLOCKED`)**
 
 ---
 
@@ -38,7 +38,7 @@
 
 | Test ID | Scope | Current Evidence Status |
 |---|---|---|
-| **G-1** | 5-min Controlled `tlou-i` Gameplay Smoke | **`INCONCLUSIVE`** — Run 2 (`20261130-141612`) collected `300.9s` / `294` samples (`0` gaps, `0` NVENC/`10055` deltas, `4.79 ms` RTT, `0%` loss), but `tlou-i.exe` exited at `5.5s` (`289/294` idle desktop samples; `0` owner overlay stats). Never altered to PASS. |
+| **G-1** | 5-min Controlled `tlou-i` Gameplay Smoke | **`INCONCLUSIVE` *(plus Live `17.3m` Diagnostic Run `20261203-054750`)* ** | Run 2 (`20261130-141612`) had `tlou-i` active only `5.5s`. Real `2026-12-03` Moto G34 Wireless ADB session (`20261203-054750`, `1251.7s` total, `1039` active `tlou-i.exe` samples, `active_sessions=1`, `0` mid-game `NvEnc`/`WSAENOBUFS`) exposed `5` startup `NvEnc` timeouts (`00:20:01–09Z`) before `Display 4125` HDR, `collectionGapCount=4` (collector WMI block), VRAM `91.5%`, Moto G34 skin `42.995C` / `18%` battery, and missing Moonlight overlay stats; formal `G-1` re-run pending with hardened collector + overlay stats. |
 | **G-2** | 20-min Stutter Regression Comparison | **`PENDING OWNER ACTION`** (blocked on clean active G-1). |
 | **G-3 / G-4** | 2 x 30-min Sustained Gameplay Repeats | **`PENDING OWNER ACTION`** (blocked on G-2). |
 | **D-1** | Physical HDR Monitor Toggle (`Use HDR`) | **`PENDING OWNER ACTION`** (unit-tested in `desktop_pipeline_tests.rs`). |

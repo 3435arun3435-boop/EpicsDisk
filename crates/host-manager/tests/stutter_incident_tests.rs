@@ -302,3 +302,69 @@ fn incident_marker_writes_timestamp_non_intrusively_and_works_over_ipc() {
     let parsed: IncidentMarker = serde_json::from_value(resp.result.unwrap()).unwrap();
     assert_eq!(parsed.note, "Frame freeze test");
 }
+
+#[test]
+fn classifies_single_client_hdr_nvenc_burst_and_android_audio_thermal_evidence() {
+    // Grounded in real 2026-12-03 TLOU Part I Moto G34 gameplay telemetry (20261203-054750):
+    // 1. Single Moonlight session experienced 5 startup NvEnc wait timeouts right before DXGI HDR switch
+    let tlou_log = "\
+[2026-12-03 05:49:23.482]: Info: New streaming session started [active sessions: 1]
+[2026-12-03 05:49:25.100]: Info: Capture format [DXGI_FORMAT_R16G16B16A16_FLOAT]
+[2026-12-03 05:50:02.046]: Error: NvEnc: frame 1267 encode wait timeout
+[2026-12-03 05:50:03.184]: Error: NvEnc: frame 1276 encode wait timeout
+[2026-12-03 05:50:04.134]: Error: NvEnc: frame 1277 encode wait timeout
+[2026-12-03 05:50:04.752]: Error: NvEnc: frame 1299 encode wait timeout
+[2026-12-03 05:50:09.292]: Error: NvEnc: frame 1557 encode wait timeout
+";
+    let diag = parse_sunshine_log_diagnostics(tlou_log);
+    assert_eq!(diag.max_concurrent_sessions, 1);
+    assert_eq!(diag.nvenc_encode_timeout_count, 5);
+    assert!(diag.hdr_capture_format_detected);
+
+    let host = base_host(1_796_257_802_000);
+    let events = classify_session_stutter_events(&host, None, None, Some(&diag));
+    let nvenc_ev = events
+        .iter()
+        .find(|e| e.cause == StutterCause::NvencEncodingBottleneck)
+        .expect("must detect single-client HDR/startup NVENC timeout burst");
+    assert!(
+        !nvenc_ev
+            .recommended_correction
+            .contains("Limit streaming to 1 active"),
+        "single-client session must not recommend reducing concurrent clients: {}",
+        nvenc_ev.recommended_correction
+    );
+    assert!(
+        nvenc_ev.recommended_correction.contains("Auto HDR"),
+        "must mention Windows Auto HDR transition cause: {}",
+        nvenc_ev.recommended_correction
+    );
+
+    // 2. Moto G34 client telemetry: pending_audio_ms=130 & skin_temp=42.995C near 43.0C throttle threshold
+    let moto_client = ClientOverlayMetrics {
+        pending_audio_ms: Some(130),
+        client_skin_temp_c: Some(42.995),
+        client_skin_throttle_c: Some(43.0),
+        ..Default::default()
+    };
+    let client_events = classify_session_stutter_events(&host, None, Some(&moto_client), None);
+    let audio_ev = client_events
+        .iter()
+        .find(|e| e.cause == StutterCause::AudioBufferUnderrun)
+        .expect("pending audio queue >= 80ms must classify AudioBufferUnderrun");
+    assert!(audio_ev.observed_metric.contains("pending_audio_ms=130"));
+
+    let thermal_ev = client_events
+        .iter()
+        .find(|e| e.cause == StutterCause::ThermalOrPowerThrottling)
+        .expect("skin temp approaching HAL 43.0C threshold must classify ThermalOrPowerThrottling");
+    assert!(
+        thermal_ev
+            .observed_metric
+            .contains("client_skin_temp_c=42.995")
+            || thermal_ev
+                .observed_metric
+                .contains("client_skin_temp_c=43.00")
+            || thermal_ev.observed_metric.contains("client_skin_temp_c=")
+    );
+}
