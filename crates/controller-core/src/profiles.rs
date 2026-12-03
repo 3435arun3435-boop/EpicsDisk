@@ -2,8 +2,11 @@
 
 use crate::model::{ControllerDescriptor, ControllerProfileKind, NormalizedButton};
 use crate::normalization::StickCalibration;
+use nexadesk_host_manager::process::{load_json_or_default, save_json_atomic};
+use nexadesk_host_manager::HostError;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::path::Path;
 
 pub const CURRENT_PROFILE_SCHEMA_VERSION: u32 = 2;
 
@@ -125,4 +128,51 @@ pub fn migrate_profile_from_json(
     };
     migrated.validate()?;
     Ok(migrated)
+}
+
+/// Persistent per-device profile repository keyed by VID/PID/profile_kind (never hardware serials).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ControllerProfileStore {
+    pub profiles: BTreeMap<String, ControllerMappingProfile>,
+}
+
+impl ControllerProfileStore {
+    pub fn descriptor_key(desc: &ControllerDescriptor) -> String {
+        format!(
+            "{:?}:{}:{}",
+            desc.profile_kind,
+            desc.vendor_id.unwrap_or(0),
+            desc.product_id.unwrap_or(0)
+        )
+    }
+
+    pub fn upsert_for_descriptor(
+        &mut self,
+        desc: &ControllerDescriptor,
+        profile: ControllerMappingProfile,
+    ) -> Result<(), ProfileError> {
+        profile.validate()?;
+        if !profile.matches_descriptor(desc) {
+            return Err(ProfileError::DeviceMismatch);
+        }
+        self.profiles.insert(Self::descriptor_key(desc), profile);
+        Ok(())
+    }
+
+    pub fn matching_profile(
+        &self,
+        desc: &ControllerDescriptor,
+    ) -> Option<&ControllerMappingProfile> {
+        self.profiles
+            .get(&Self::descriptor_key(desc))
+            .filter(|p| p.matches_descriptor(desc))
+    }
+
+    pub fn save_to_file(&self, path: &Path) -> Result<(), HostError> {
+        save_json_atomic(path, self)
+    }
+
+    pub fn load_from_file(path: &Path) -> (Self, Option<String>) {
+        load_json_or_default(path)
+    }
 }

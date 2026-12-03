@@ -39,6 +39,17 @@ impl PreferredModeStore {
     pub fn get_preference(&self, device_id: &str) -> Option<EngineMode> {
         self.preferences.get(device_id).copied()
     }
+
+    pub fn save_to_file(
+        &self,
+        path: &std::path::Path,
+    ) -> Result<(), nexadesk_host_manager::HostError> {
+        nexadesk_host_manager::process::save_json_atomic(path, self)
+    }
+
+    pub fn load_from_file(path: &std::path::Path) -> (Self, Option<String>) {
+        nexadesk_host_manager::process::load_json_or_default(path)
+    }
 }
 
 /// Evaluates effective mode using Phase 1/4 precedence:

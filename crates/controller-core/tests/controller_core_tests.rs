@@ -226,3 +226,51 @@ fn phone_vibration_fallback_never_claims_controller_hardware_rumble() {
     prof.restore_defaults();
     let _s = BTreeSet::<NormalizedButton>::new();
 }
+
+#[test]
+fn enforces_strict_8_slot_capacity_and_persists_profiles_atomically() {
+    let mut mgr = ControllerManager::default();
+    for i in 0..8 {
+        let slot = mgr
+            .try_on_connected(xbox_otg_desc(&format!("pad-{i}")))
+            .expect("slots 0..7 must succeed");
+        assert_eq!(slot, i as u8);
+    }
+    assert_eq!(mgr.connected_count(), 8);
+    assert_eq!(
+        mgr.try_on_connected(xbox_otg_desc("pad-overflow")),
+        Err(nexadesk_controller_core::ControllerCapacityError::SlotsFull)
+    );
+    assert_eq!(mgr.connected_count(), 8);
+    assert!(mgr.get("pad-overflow").is_none());
+
+    // Profile persistence across disk reload + VID/PID lookup
+    let dir = std::env::temp_dir().join(format!("nexadesk_ctrl_persist_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let prof_path = dir.join("profiles.json");
+
+    let desc = xbox_otg_desc("pad-0");
+    let mut custom = ControllerMappingProfile::default_for_descriptor(&desc);
+    custom.calibration.inner_deadzone = 0.14;
+    custom
+        .button_remap
+        .insert(NormalizedButton::North, NormalizedButton::West);
+
+    let mut store = nexadesk_controller_core::ControllerProfileStore::default();
+    store.upsert_for_descriptor(&desc, custom.clone()).unwrap();
+    store.save_to_file(&prof_path).expect("save profile store");
+
+    let (reloaded, warn) =
+        nexadesk_controller_core::ControllerProfileStore::load_from_file(&prof_path);
+    assert!(warn.is_none());
+    let matched = reloaded
+        .matching_profile(&desc)
+        .expect("saved profile reloads and matches VID/PID");
+    assert!((matched.calibration.inner_deadzone - 0.14).abs() < 0.001);
+    assert_eq!(
+        matched.button_remap.get(&NormalizedButton::North),
+        Some(&NormalizedButton::West)
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

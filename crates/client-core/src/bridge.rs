@@ -13,6 +13,109 @@ pub trait HostTransport {
     fn send(&mut self, request: IpcRequest) -> Result<IpcResponse, HostError>;
 }
 
+/// Connection lifecycle state for real host transport instances.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TransportConnectionState {
+    Disconnected,
+    Connecting,
+    Connected,
+    Reconnecting,
+    Failed,
+}
+
+/// Bounded retry/backoff settings for `LocalPipeHostTransport`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TransportConfig {
+    pub max_retries: u32,
+    pub retry_backoff_ms: u64,
+}
+
+impl Default for TransportConfig {
+    fn default() -> Self {
+        Self {
+            max_retries: 2,
+            retry_backoff_ms: 80,
+        }
+    }
+}
+
+/// Real local IPC transport connecting to `nexadesk-host-manager`'s authenticated Windows Named Pipe.
+/// On non-Windows hosts returns honest `ErrorCode::NotImplemented` (never fakes connectivity).
+#[derive(Debug, Clone)]
+pub struct LocalPipeHostTransport {
+    pipe_name: String,
+    config: TransportConfig,
+    state: TransportConnectionState,
+}
+
+impl LocalPipeHostTransport {
+    pub fn new(pipe_name: impl Into<String>, config: TransportConfig) -> Self {
+        Self {
+            pipe_name: pipe_name.into(),
+            config,
+            state: TransportConnectionState::Disconnected,
+        }
+    }
+
+    pub fn state(&self) -> TransportConnectionState {
+        self.state
+    }
+}
+
+impl HostTransport for LocalPipeHostTransport {
+    fn is_simulated(&self) -> bool {
+        false
+    }
+
+    fn send(&mut self, request: IpcRequest) -> Result<IpcResponse, HostError> {
+        #[cfg(windows)]
+        {
+            self.state = if matches!(self.state, TransportConnectionState::Connected) {
+                TransportConnectionState::Reconnecting
+            } else {
+                TransportConnectionState::Connecting
+            };
+            let attempts = self.config.max_retries.saturating_add(1);
+            let mut last_err = None;
+            for attempt in 0..attempts {
+                match nexadesk_host_manager::ipc::send_ipc_request(&self.pipe_name, &request) {
+                    Ok(resp) => {
+                        self.state = TransportConnectionState::Connected;
+                        return Ok(resp);
+                    }
+                    Err(err) => {
+                        let retryable = matches!(err.code, ErrorCode::Timeout | ErrorCode::IoError);
+                        last_err = Some(err);
+                        if !retryable || attempt + 1 >= attempts {
+                            break;
+                        }
+                        self.state = TransportConnectionState::Reconnecting;
+                        std::thread::sleep(std::time::Duration::from_millis(
+                            self.config.retry_backoff_ms,
+                        ));
+                    }
+                }
+            }
+            self.state = TransportConnectionState::Failed;
+            Err(last_err.unwrap_or_else(|| {
+                HostError::new(
+                    ErrorCode::IoError,
+                    "Named pipe transport failed without error",
+                )
+            }))
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = (&self.pipe_name, &self.config, request);
+            self.state = TransportConnectionState::Failed;
+            Err(HostError::new(
+                ErrorCode::NotImplemented,
+                "LocalPipeHostTransport is only supported on Windows; non-Windows remote TCP/TLS gateway remains pending Phase 6",
+            ))
+        }
+    }
+}
+
 /// Deterministic test double strictly labeled `is_simulated() == true`.
 #[derive(Debug, Default)]
 pub struct MockHostTransport {

@@ -2,7 +2,7 @@
 
 use crate::error::{ErrorCode, HostError};
 use crate::model::{EngineId, EngineMode, OwnershipKind};
-use serde::{Deserialize, Serialize};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::Write;
@@ -130,41 +130,84 @@ impl AtomicStateStore {
 
     /// Writes `PersistedHostState` atomically via temp file + `sync_all` + rename.
     pub fn save_atomic(&self, state: &PersistedHostState) -> Result<(), HostError> {
-        if let Some(parent) = self.path.parent() {
-            fs::create_dir_all(parent)?;
-        }
         let mut to_write = state.clone();
         to_write.updated_epoch_secs = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default()
             .as_secs();
-
-        let payload = serde_json::to_string_pretty(&to_write)
-            .map_err(|e| HostError::new(ErrorCode::IoError, e.to_string()))?;
-
-        let tmp_name = format!(
-            "{}.tmp.{}",
-            self.path
-                .file_name()
-                .and_then(|n| n.to_str())
-                .unwrap_or("native-host-state.json"),
-            std::process::id()
-        );
-        let tmp_path = self.path.with_file_name(tmp_name);
-
-        {
-            let mut file = File::create(&tmp_path)?;
-            file.write_all(payload.as_bytes())?;
-            file.write_all(b"\n")?;
-            file.sync_all()?;
-        }
-
-        if let Err(err) = fs::rename(&tmp_path, &self.path) {
-            let _ = fs::remove_file(&tmp_path);
-            return Err(HostError::from(err));
-        }
-        Ok(())
+        save_json_atomic(&self.path, &to_write)
     }
+}
+
+/// Loads JSON from `path` cleanly or returns `Default` plus a diagnostic warning on read/parse failure.
+pub fn load_json_or_default<T: DeserializeOwned + Default>(path: &Path) -> (T, Option<String>) {
+    if !path.exists() {
+        return (T::default(), None);
+    }
+    match fs::read_to_string(path) {
+        Ok(raw) => {
+            let cleaned = raw.trim().trim_start_matches('\u{feff}');
+            if cleaned.is_empty() {
+                return (
+                    T::default(),
+                    Some(format!(
+                        "State file {} was empty; recovered defaults.",
+                        redact_home_path(path)
+                    )),
+                );
+            }
+            match serde_json::from_str::<T>(cleaned) {
+                Ok(parsed) => (parsed, None),
+                Err(err) => (
+                    T::default(),
+                    Some(format!(
+                        "Corrupt JSON in {} ({}); recovered clean state.",
+                        redact_home_path(path),
+                        err
+                    )),
+                ),
+            }
+        }
+        Err(err) => (
+            T::default(),
+            Some(format!(
+                "Unable to read {} ({}); recovered defaults.",
+                redact_home_path(path),
+                err
+            )),
+        ),
+    }
+}
+
+/// Atomically writes `value` as pretty JSON via temp file + `sync_all` + rename.
+pub fn save_json_atomic<T: Serialize>(path: &Path, value: &T) -> Result<(), HostError> {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let payload = serde_json::to_string_pretty(value)
+        .map_err(|e| HostError::new(ErrorCode::IoError, e.to_string()))?;
+
+    let tmp_name = format!(
+        "{}.tmp.{}",
+        path.file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("nexadesk-state.json"),
+        std::process::id()
+    );
+    let tmp_path = path.with_file_name(tmp_name);
+
+    {
+        let mut file = File::create(&tmp_path)?;
+        file.write_all(payload.as_bytes())?;
+        file.write_all(b"\n")?;
+        file.sync_all()?;
+    }
+
+    if let Err(err) = fs::rename(&tmp_path, path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(HostError::from(err));
+    }
+    Ok(())
 }
 
 /// Strictly read-only inspection of PowerShell One-Click `gaming-host-state.json`.

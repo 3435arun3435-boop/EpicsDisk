@@ -1,12 +1,16 @@
 //! NexaDesk Phase 4 shared client core library (`nexadesk-client-core`).
 
 pub mod bridge;
+pub mod connectivity;
 pub mod device;
 pub mod discovery;
 pub mod pairing;
 pub mod session;
 
-pub use bridge::{AuthenticatedHostClient, HostTransport, MockHostTransport};
+pub use bridge::{
+    AuthenticatedHostClient, HostTransport, LocalPipeHostTransport, MockHostTransport,
+    TransportConfig, TransportConnectionState,
+};
 pub use device::{resolve_client_mode, ClientDeviceClass, ModeSelectionInput, PreferredModeStore};
 pub use discovery::{
     is_private_lan_or_trusted_cgnat, validate_target_ipv4, DiscoveredHost, DiscoveryError,

@@ -11,6 +11,13 @@ use nexadesk_client_core::ClientSessionStateMachine;
 use nexadesk_host_manager::SessionPermissions;
 use std::collections::BTreeMap;
 
+pub const MAX_CONTROLLER_SLOTS: usize = 8;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ControllerCapacityError {
+    SlotsFull,
+}
+
 #[derive(Debug, Clone)]
 pub struct ManagedControllerSlot {
     pub slot_index: u8,
@@ -33,12 +40,18 @@ impl ControllerManager {
         self.slots.get(session_scoped_id)
     }
 
-    pub fn on_connected(&mut self, desc: ControllerDescriptor) -> u8 {
+    /// Connects a controller returning an explicit error when all 8 slots are occupied.
+    pub fn try_on_connected(
+        &mut self,
+        desc: ControllerDescriptor,
+    ) -> Result<u8, ControllerCapacityError> {
         if let Some(existing) = self.slots.get(&desc.session_scoped_id) {
-            return existing.slot_index;
+            return Ok(existing.slot_index);
         }
         let used_indices: Vec<u8> = self.slots.values().map(|s| s.slot_index).collect();
-        let next_slot = (0u8..8).find(|i| !used_indices.contains(i)).unwrap_or(7);
+        let next_slot = (0u8..MAX_CONTROLLER_SLOTS as u8)
+            .find(|i| !used_indices.contains(i))
+            .ok_or(ControllerCapacityError::SlotsFull)?;
         let profile = ControllerMappingProfile::default_for_descriptor(&desc);
         self.slots.insert(
             desc.session_scoped_id.clone(),
@@ -49,7 +62,11 @@ impl ControllerManager {
                 state: NormalizedControllerState::neutral(),
             },
         );
-        next_slot
+        Ok(next_slot)
+    }
+
+    pub fn on_connected(&mut self, desc: ControllerDescriptor) -> u8 {
+        self.try_on_connected(desc).unwrap_or(u8::MAX)
     }
 
     /// Removes controller on unplug/BT drop and returns neutral state + StopAll haptic signal.

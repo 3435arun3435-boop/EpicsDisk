@@ -458,6 +458,13 @@ pub fn serve_single_pipe_request(
     serve_pipe_loop(pipe_name, None, manager, Some(1))
 }
 
+/// Sends an explicit `IpcRequest` over the Windows Named Pipe preserving its `request_id`.
+#[cfg(windows)]
+pub fn send_ipc_request(pipe_name: &str, request: &IpcRequest) -> Result<IpcResponse, HostError> {
+    let payload = serde_json::to_vec(request).map_err(ser_err)?;
+    call_windows_pipe(pipe_name, &payload)
+}
+
 /// Sends a typed `IpcCommand` over the Windows Named Pipe with a generated request ID.
 #[cfg(windows)]
 pub fn send_ipc_command(pipe_name: &str, command: IpcCommand) -> Result<IpcResponse, HostError> {
@@ -467,8 +474,7 @@ pub fn send_ipc_command(pipe_name: &str, command: IpcCommand) -> Result<IpcRespo
         request_id: rid,
         action: command,
     };
-    let payload = serde_json::to_vec(&req).map_err(ser_err)?;
-    call_windows_pipe(pipe_name, &payload)
+    send_ipc_request(pipe_name, &req)
 }
 
 /// Sends one message over a Windows Named Pipe (handles busy wait & explicit NOT_RUNNING detection).

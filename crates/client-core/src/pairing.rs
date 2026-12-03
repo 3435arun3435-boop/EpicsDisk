@@ -201,4 +201,15 @@ impl CredentialStore {
         }
         Ok(cred)
     }
+
+    pub fn save_to_file(
+        &self,
+        path: &std::path::Path,
+    ) -> Result<(), nexadesk_host_manager::HostError> {
+        nexadesk_host_manager::process::save_json_atomic(path, self)
+    }
+
+    pub fn load_from_file(path: &std::path::Path) -> (Self, Option<String>) {
+        nexadesk_host_manager::process::load_json_or_default(path)
+    }
 }
