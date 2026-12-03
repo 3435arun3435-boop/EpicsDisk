@@ -568,4 +568,25 @@ class RealSunshineIntegrationTest {
         assertEquals(ClientSessionState.DISCONNECTED, reconnectAfterRevoke.sessionState)
         assertTrue(reconnectAfterRevoke.diagnostic.contains("Pair first", ignoreCase = true))
     }
+
+    @Test
+    fun stopDesktopModeNeverCancelsActiveGamingStreamOrMutatesReadySession() {
+        val file = File(tempFolder.root, "desktop_stop.vault")
+        val transport = FakeSunshineHostProtocolTransport(hostPin = "1357")
+        val launcher = FakeMoonlightLauncher(installed = true)
+        val coordinator = AndroidGamingCoordinator(PersistentKeystoreVault(file, newCipher()), transport, launcher)
+
+        val host = coordinator.addManualHostAndProbe("10.227.248.12").hosts.single()
+        coordinator.pairHost(host, explicitPin4 = "1357")
+        coordinator.requestMode(EngineMode.GAMING)
+        transport.serverBusyGameId = 142981234
+        val active = coordinator.pollHostStreamActivation("host-uuid-1234")
+        assertEquals(ClientSessionState.GAMING_ACTIVE, active.sessionState)
+        assertEquals(0, transport.cancelCalls.size)
+
+        val afterDesktopStop = coordinator.stopDesktopMode()
+        assertEquals("Stopping gated Desktop mode must never send Sunshine /cancel", 0, transport.cancelCalls.size)
+        assertEquals(ClientSessionState.GAMING_ACTIVE, afterDesktopStop.sessionState)
+        assertTrue(afterDesktopStop.diagnostic.contains("CONDITIONAL_NOT_IMPLEMENTED"))
+    }
 }

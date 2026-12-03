@@ -560,8 +560,5 @@ fn parse_link_mbps(s: &str) -> Option<f32> {
 
 #[cfg(windows)]
 fn probe_tcp_host_port(ip: &str, port: u16) -> bool {
-    let Ok(addr) = format!("{ip}:{port}").parse::<std::net::SocketAddr>() else {
-        return false;
-    };
-    std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(80)).is_ok()
+    crate::adapters::probe_tcp_port_with_timeout(ip, port, 80)
 }

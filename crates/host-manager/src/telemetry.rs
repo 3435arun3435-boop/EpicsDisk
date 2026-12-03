@@ -286,27 +286,7 @@ fn query_windows_cpu_pct() -> Option<f32> {
 }
 
 fn is_sunshine_udp_active(pid: u32) -> bool {
-    #[cfg(windows)]
-    {
-        let out = Command::new("netstat").args(["-ano", "-p", "UDP"]).output();
-        let Ok(o) = out else {
-            return false;
-        };
-        let pid_str = pid.to_string();
-        let text = String::from_utf8_lossy(&o.stdout);
-        text.lines().any(|line| {
-            let cols: Vec<&str> = line.split_whitespace().collect();
-            cols.last() == Some(&pid_str.as_str())
-                && cols.get(1).is_some_and(|addr| {
-                    addr.ends_with(":47998") || addr.ends_with(":47999") || addr.ends_with(":48000")
-                })
-        })
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = pid;
-        false
-    }
+    !crate::adapters::detect_udp_ports_for_pid(pid).is_empty()
 }
 
 /// Real stream health counters extracted read-only from Sunshine logs or stdout captures.

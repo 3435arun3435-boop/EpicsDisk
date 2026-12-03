@@ -564,6 +564,23 @@ class AndroidGamingCoordinator(
         }
     }
 
+    /**
+     * Stops only Desktop Mode UI state without ever sending a Sunshine Gaming `/cancel` request.
+     */
+    fun stopDesktopMode(): GamingUiSnapshot = synchronized(lock) {
+        if (stateMachine.state == ClientSessionState.STARTING_DESKTOP ||
+            stateMachine.state == ClientSessionState.DESKTOP_ACTIVE
+        ) {
+            stateMachine.apply(SessionEvent.RequestStopMode)
+            stateMachine.apply(SessionEvent.ModeStopped)
+        }
+        state = state.copy(
+            sessionState = stateMachine.state,
+            diagnostic = "Desktop Mode stays gated (CONDITIONAL_NOT_IMPLEMENTED); Gaming session unaffected."
+        )
+        state
+    }
+
     fun stopGamingStream(): GamingUiSnapshot {
         val host = synchronized(lock) { state.selectedHostId }?.let { vault.getTrustedHost(it) }
         synchronized(lock) {

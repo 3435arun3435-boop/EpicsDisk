@@ -9,6 +9,9 @@ import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.cert.X509Certificate
@@ -219,9 +222,19 @@ class PersistentKeystoreVault(
         val encrypted = cipher.encrypt(payload)
         val tmp = File(vaultFile.parentFile, "${vaultFile.name}.tmp")
         tmp.writeBytes(encrypted)
-        if (!tmp.renameTo(vaultFile)) {
-            vaultFile.writeBytes(encrypted)
-            tmp.delete()
+        try {
+            Files.move(
+                tmp.toPath(),
+                vaultFile.toPath(),
+                StandardCopyOption.REPLACE_EXISTING,
+                StandardCopyOption.ATOMIC_MOVE
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(
+                tmp.toPath(),
+                vaultFile.toPath(),
+                StandardCopyOption.REPLACE_EXISTING
+            )
         }
     }
 

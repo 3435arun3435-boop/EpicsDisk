@@ -275,39 +275,8 @@ impl ProcessController for OsProcessController {
     }
 
     fn find_running_by_name(&self, exe_stem: &str) -> Vec<u32> {
-        #[cfg(windows)]
-        {
-            // Uses built-in tasklist CSV (fixed args, no shell interpolation).
-            let image_name = format!("{}.exe", exe_stem.trim_end_matches(".exe"));
-            let out = Command::new("tasklist")
-                .args([
-                    "/FI",
-                    &format!("IMAGENAME eq {image_name}"),
-                    "/FO",
-                    "CSV",
-                    "/NH",
-                ])
-                .output();
-            let Ok(output) = out else {
-                return Vec::new();
-            };
-            let text = String::from_utf8_lossy(&output.stdout);
-            let mut pids = Vec::new();
-            for line in text.lines() {
-                let cols: Vec<&str> = line.split("\",\"").collect();
-                if cols.len() >= 2 {
-                    if let Ok(pid) = cols[1].trim_matches('"').parse::<u32>() {
-                        pids.push(pid);
-                    }
-                }
-            }
-            pids
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = exe_stem;
-            Vec::new()
-        }
+        let image_name = format!("{}.exe", exe_stem.trim_end_matches(".exe"));
+        find_running_image_pids(&image_name)
     }
 
     fn query_process_identity(&self, pid: u32) -> Option<ProcessIdentity> {
@@ -558,6 +527,41 @@ pub fn redact_sensitive_text(input: &str) -> String {
 /// Formats a path with user-profile redaction for safe diagnostic logs.
 pub fn redact_home_path(path: &Path) -> String {
     redact_sensitive_text(&path.to_string_lossy())
+}
+
+pub(crate) fn find_running_image_pids(image_name: &str) -> Vec<u32> {
+    #[cfg(windows)]
+    {
+        // Uses built-in tasklist CSV (fixed args, no shell interpolation).
+        let out = Command::new("tasklist")
+            .args([
+                "/FI",
+                &format!("IMAGENAME eq {image_name}"),
+                "/FO",
+                "CSV",
+                "/NH",
+            ])
+            .output();
+        let Ok(output) = out else {
+            return Vec::new();
+        };
+        let text = String::from_utf8_lossy(&output.stdout);
+        let mut pids = Vec::new();
+        for line in text.lines() {
+            let cols: Vec<&str> = line.split("\",\"").collect();
+            if cols.len() >= 2 {
+                if let Ok(pid) = cols[1].trim_matches('"').parse::<u32>() {
+                    pids.push(pid);
+                }
+            }
+        }
+        pids
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = image_name;
+        Vec::new()
+    }
 }
 
 #[cfg(windows)]

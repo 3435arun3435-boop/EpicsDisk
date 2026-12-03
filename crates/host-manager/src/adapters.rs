@@ -603,7 +603,7 @@ fn probe_active_tcp_ports(lan_ip: Option<&str>) -> Vec<u16> {
     active
 }
 
-fn detect_udp_ports_for_pid(pid: u32) -> Vec<u16> {
+pub(crate) fn detect_udp_ports_for_pid(pid: u32) -> Vec<u16> {
     #[cfg(windows)]
     {
         let out = Command::new("netstat").args(["-ano", "-p", "UDP"]).output();
@@ -635,9 +635,13 @@ fn detect_udp_ports_for_pid(pid: u32) -> Vec<u16> {
     }
 }
 
-fn probe_tcp_port(ip: &str, port: u16) -> bool {
+pub(crate) fn probe_tcp_port_with_timeout(ip: &str, port: u16, timeout_ms: u64) -> bool {
     let Ok(addr) = format!("{ip}:{port}").parse::<SocketAddr>() else {
         return false;
     };
-    TcpStream::connect_timeout(&addr, Duration::from_millis(60)).is_ok()
+    TcpStream::connect_timeout(&addr, Duration::from_millis(timeout_ms)).is_ok()
+}
+
+fn probe_tcp_port(ip: &str, port: u16) -> bool {
+    probe_tcp_port_with_timeout(ip, port, 60)
 }

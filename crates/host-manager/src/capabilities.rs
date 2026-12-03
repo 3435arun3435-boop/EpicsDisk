@@ -580,35 +580,5 @@ fn detect_controller_backend() -> (Option<String>, CapabilityStatus) {
 }
 
 fn find_running_image_pids(image_name: &str) -> Vec<u32> {
-    #[cfg(windows)]
-    {
-        let out = Command::new("tasklist")
-            .args([
-                "/FI",
-                &format!("IMAGENAME eq {image_name}"),
-                "/FO",
-                "CSV",
-                "/NH",
-            ])
-            .output();
-        let Ok(output) = out else {
-            return Vec::new();
-        };
-        let text = String::from_utf8_lossy(&output.stdout);
-        let mut pids = Vec::new();
-        for line in text.lines() {
-            let cols: Vec<&str> = line.split("\",\"").collect();
-            if cols.len() >= 2 {
-                if let Ok(pid) = cols[1].trim_matches('"').parse::<u32>() {
-                    pids.push(pid);
-                }
-            }
-        }
-        pids
-    }
-    #[cfg(not(windows))]
-    {
-        let _ = image_name;
-        Vec::new()
-    }
+    crate::process::find_running_image_pids(image_name)
 }

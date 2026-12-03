@@ -179,8 +179,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onStopNexaDesk = {
                         touchController.releaseAllHeldInputs()
-                        controllerBridge.releaseAllControllersZero()
-                        runBackground { coordinator.stopGamingStream() }
+                        runBackground { coordinator.stopDesktopMode() }
                     },
                     onStopMode = {
                         touchController.releaseAllHeldInputs()

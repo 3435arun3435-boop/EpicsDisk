@@ -1,8 +1,7 @@
 package dev.nexadesk.client.ui
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -453,39 +452,68 @@ fun NexaDeskClientApp(
                                     .testTag("desktop_trackpad_surface")
                                     .background(MaterialTheme.colorScheme.surface, RoundedCornerShape(10.dp))
                                     .pointerInput(pointerMode, snapshot.permissions.input) {
-                                        detectTapGestures(onTap = {
-                                            touchController.onTouchStart(
-                                                listOf(dev.nexadesk.client.desktop.TouchPointerSample(1, it.x, it.y, 100L)),
-                                                size.width.toFloat(),
-                                                size.height.toFloat()
-                                            )
-                                            touchController.onTouchEnd(
-                                                listOf(dev.nexadesk.client.desktop.TouchPointerSample(1, it.x, it.y, 140L))
-                                            )
-                                        })
-                                    }
-                                    .pointerInput(pointerMode, snapshot.permissions.input) {
-                                        detectDragGestures(
-                                            onDragStart = { start ->
-                                                touchController.onTouchStart(
-                                                    listOf(dev.nexadesk.client.desktop.TouchPointerSample(1, start.x, start.y, 100L)),
-                                                    size.width.toFloat(),
-                                                    size.height.toFloat()
-                                                )
-                                            },
-                                            onDrag = { change, _ ->
-                                                touchController.onTouchMove(
-                                                    listOf(dev.nexadesk.client.desktop.TouchPointerSample(1, change.position.x, change.position.y, 140L)),
-                                                    size.width.toFloat(),
-                                                    size.height.toFloat()
-                                                )
-                                            },
-                                            onDragEnd = {
-                                                touchController.onTouchEnd(
-                                                    listOf(dev.nexadesk.client.desktop.TouchPointerSample(1, 0f, 0f, 180L))
-                                                )
+                                        awaitEachGesture {
+                                            val activePointers = linkedMapOf<Long, Pair<Float, Float>>()
+                                            var hadPointers = false
+                                            while (true) {
+                                                val event = awaitPointerEvent()
+                                                val nowMs = System.currentTimeMillis()
+                                                val downNow = event.changes.filter { it.pressed }
+                                                val w = size.width.toFloat().coerceAtLeast(1f)
+                                                val h = size.height.toFloat().coerceAtLeast(1f)
+
+                                                if (!hadPointers && downNow.isNotEmpty()) {
+                                                    downNow.forEach { ch ->
+                                                        activePointers[ch.id.value] = ch.position.x to ch.position.y
+                                                    }
+                                                    touchController.onTouchStart(
+                                                        downNow.map {
+                                                            dev.nexadesk.client.desktop.TouchPointerSample(
+                                                                it.id.value.toInt(),
+                                                                it.position.x,
+                                                                it.position.y,
+                                                                nowMs
+                                                            )
+                                                        },
+                                                        w,
+                                                        h
+                                                    )
+                                                    hadPointers = true
+                                                } else if (hadPointers) {
+                                                    if (downNow.isNotEmpty()) {
+                                                        val newlyDown = downNow.filter { !activePointers.containsKey(it.id.value) }
+                                                        downNow.forEach { ch ->
+                                                            activePointers[ch.id.value] = ch.position.x to ch.position.y
+                                                        }
+                                                        val allSamples = downNow.map {
+                                                            dev.nexadesk.client.desktop.TouchPointerSample(
+                                                                it.id.value.toInt(),
+                                                                it.position.x,
+                                                                it.position.y,
+                                                                nowMs
+                                                            )
+                                                        }
+                                                        if (newlyDown.isNotEmpty()) {
+                                                            touchController.onTouchStart(allSamples, w, h)
+                                                        } else {
+                                                            touchController.onTouchMove(allSamples, w, h)
+                                                        }
+                                                    } else {
+                                                        val ended = event.changes.map { ch ->
+                                                            val last = activePointers[ch.id.value]
+                                                            dev.nexadesk.client.desktop.TouchPointerSample(
+                                                                ch.id.value.toInt(),
+                                                                if (ch.position.x != 0f || ch.position.y != 0f) ch.position.x else (last?.first ?: 0f),
+                                                                if (ch.position.y != 0f || ch.position.x != 0f) ch.position.y else (last?.second ?: 0f),
+                                                                nowMs
+                                                            )
+                                                        }
+                                                        touchController.onTouchEnd(ended)
+                                                        break
+                                                    }
+                                                }
                                             }
-                                        )
+                                        }
                                     },
                             contentAlignment = Alignment.Center
                             ) {

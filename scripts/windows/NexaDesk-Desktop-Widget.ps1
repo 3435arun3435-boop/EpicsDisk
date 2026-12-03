@@ -8,7 +8,7 @@
     Stop-NexaDesk-Gaming.ps1 scripts that already exist in this repo.
 
     Double-click "NexaDesk Widget.lnk" on the desktop (created by
-    Install-NexaDesk-Shortcuts.ps1) or run this script directly.
+    Install-NexaDesk-Widget-Shortcut.ps1) or run this script directly.
 #>
 
 Add-Type -AssemblyName System.Windows.Forms
@@ -64,10 +64,7 @@ function Stop-NexaDesk {
             -ArgumentList "-ExecutionPolicy Bypass -WindowStyle Hidden -File `"$stopScript`"" `
             -Wait
     } else {
-        # Fallback: kill known processes
-        @("sunshine","nexadesk-host-manager") | ForEach-Object {
-            Stop-Process -Name $_ -Force -ErrorAction SilentlyContinue
-        }
+        Write-Warning "Stop-NexaDesk-Gaming.ps1 not found; refusing to terminate external processes without ownership validation."
     }
     $script:NexaDeskProcess = $null
 }

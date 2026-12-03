@@ -162,6 +162,11 @@ $parsedUsbWlanIp = Resolve-NexaDeskAdbIpFromLines -DevicesOutput @(
 )
 Assert-True ($parsedUsbWlanIp.ClientIp -eq '10.89.21.104' -and $parsedUsbWlanIp.Source -eq 'adb-wlan0-autodiscovered') 'Extracts private IPv4 cleanly from USB ADB wlan0 interface'
 
+# 8. Desktop widget ownership safety & shortcut documentation check
+$widgetText = Get-Content -Path (Join-Path $scriptDir 'NexaDesk-Desktop-Widget.ps1') -Raw
+Assert-True (-not ($widgetText -match 'Stop-Process\s+-Name\s+["\$_]')) 'Desktop widget never falls back to unconditional Stop-Process on unmanaged Sunshine'
+Assert-True ($widgetText -match 'Install-NexaDesk-Widget-Shortcut\.ps1') 'Desktop widget documentation references Install-NexaDesk-Widget-Shortcut.ps1 accurately'
+
 Write-Host ''
 Write-Host ("POWERSHELL_TESTS_SUMMARY: PASSED={0} FAILED={1}" -f $passed, $failed)
 if ($failed -gt 0) { exit 1 } else { exit 0 }
