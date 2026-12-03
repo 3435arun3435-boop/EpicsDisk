@@ -61,6 +61,7 @@ sealed class PairingResult {
 
 /**
  * Standard JCA HMAC-SHA256 challenge pairing aligned with `crates/client-core/src/pairing.rs`.
+ * Retained for deterministic unit-test challenge proof verification alongside `PersistentKeystoreVault`.
  */
 object PairingAuthManager {
     fun sha256Hex(bytes: ByteArray): String {

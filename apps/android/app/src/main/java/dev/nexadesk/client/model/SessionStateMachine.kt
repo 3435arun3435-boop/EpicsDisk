@@ -150,7 +150,8 @@ class SessionStateMachine {
                         ClientSessionState.STARTING_DESKTOP,
                         ClientSessionState.STARTING_GAMING,
                         ClientSessionState.READY,
-                        ClientSessionState.CONNECTED
+                        ClientSessionState.CONNECTED,
+                        ClientSessionState.RECONNECTING
                     )
                 ) {
                     ClientSessionState.RECONNECTING

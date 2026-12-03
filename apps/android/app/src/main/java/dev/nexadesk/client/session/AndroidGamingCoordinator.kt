@@ -20,6 +20,7 @@ import dev.nexadesk.client.protocol.SunshineCrypto
 import dev.nexadesk.client.protocol.SunshineHttpTransport
 import dev.nexadesk.client.protocol.SunshineProtocolClient
 import dev.nexadesk.client.security.ClientIdentityMaterial
+import dev.nexadesk.client.security.ClientPreferences
 import dev.nexadesk.client.security.PersistentKeystoreVault
 import dev.nexadesk.client.security.TrustedHostRecord
 import dev.nexadesk.client.streaming.GamingStreamLauncher
@@ -45,6 +46,7 @@ data class GamingUiSnapshot(
     val quality: StreamQualityConfig = StreamQualityConfig(),
     val moonlightEngine: MoonlightEngineAvailability = MoonlightEngineAvailability(false, null, null, false),
     val controllers: List<AndroidControllerInfo> = emptyList(),
+    val controllerDeadzone: Float = 0.08f,
     val allowPhoneVibrationFallback: Boolean = false,
     val clientUniqueIdHex: String = ""
 )
@@ -68,10 +70,14 @@ class AndroidGamingCoordinator(
     private val lock = Any()
     private var discoveryPreState: ClientSessionState? = null
 
+    private val initialPrefs = vault.getClientPreferences()
     private var state = GamingUiSnapshot(
         trustedHosts = vault.listTrustedHosts(),
         moonlightEngine = streamLauncher.probeEngine(),
         clientUniqueIdHex = identity.uniqueIdHex,
+        quality = initialPrefs.quality,
+        controllerDeadzone = initialPrefs.controllerDeadzone,
+        allowPhoneVibrationFallback = initialPrefs.allowPhoneVibrationFallback,
         hosts = vault.listTrustedHosts().map { trusted ->
             DiscoveredHost(
                 hostId = trusted.hostId,
@@ -103,12 +109,35 @@ class AndroidGamingCoordinator(
 
     fun setPhoneVibrationFallback(enabled: Boolean): GamingUiSnapshot = synchronized(lock) {
         state = state.copy(allowPhoneVibrationFallback = enabled)
+        persistPreferencesLocked()
+        state
+    }
+
+    fun setControllerDeadzone(deadzone: Float): GamingUiSnapshot = synchronized(lock) {
+        val clamped = deadzone.takeIf { it.isFinite() }?.coerceIn(0f, 0.35f) ?: 0.08f
+        state = state.copy(controllerDeadzone = clamped)
+        persistPreferencesLocked()
         state
     }
 
     fun updateQuality(quality: StreamQualityConfig): GamingUiSnapshot = synchronized(lock) {
-        state = state.copy(quality = quality)
+        val clamped = quality.copy(
+            fps = quality.fps.coerceIn(30, 120),
+            bitrateKbps = quality.bitrateKbps.coerceIn(4000, 50000)
+        )
+        state = state.copy(quality = clamped)
+        persistPreferencesLocked()
         state
+    }
+
+    private fun persistPreferencesLocked() {
+        vault.saveClientPreferences(
+            ClientPreferences(
+                quality = state.quality,
+                controllerDeadzone = state.controllerDeadzone,
+                allowPhoneVibrationFallback = state.allowPhoneVibrationFallback
+            )
+        )
     }
 
     fun selectHost(hostId: String): GamingUiSnapshot = synchronized(lock) {
@@ -660,11 +689,52 @@ class AndroidGamingCoordinator(
         state
     }
 
+    /**
+     * Reconnects and resyncs with a trusted host using bounded exponential backoff on transient failures.
+     */
+    fun reconnectWithBackoff(
+        hostId: String,
+        maxAttempts: Int = 3,
+        baseDelayMs: Long = 100L
+    ): GamingUiSnapshot {
+        val attempts = maxAttempts.coerceIn(1, 5)
+        var latest = currentSnapshot()
+        var triesDone = 0
+        for (attempt in 1..attempts) {
+            triesDone = attempt
+            latest = connectAndSyncTrustedHost(hostId)
+            if (latest.sessionState == ClientSessionState.READY ||
+                latest.sessionState == ClientSessionState.GAMING_ACTIVE
+            ) {
+                return latest
+            }
+            if (latest.sessionState == ClientSessionState.ERROR) {
+                // Auth or certificate pin mismatch is fatal; do not retry blindly.
+                return latest
+            }
+            if (attempt < attempts && baseDelayMs > 0L) {
+                val delayMs = baseDelayMs * (1L shl (attempt - 1))
+                try {
+                    Thread.sleep(delayMs)
+                } catch (_: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    break
+                }
+            }
+        }
+        return synchronized(lock) {
+            state = state.copy(
+                diagnostic = "Reconnect paused after $triesDone attempt(s): ${state.diagnostic}"
+            )
+            state
+        }
+    }
+
     fun onAppResumed(): GamingUiSnapshot {
         val current = refreshEngineProbe()
         val hostId = current.selectedHostId ?: return current
         if (current.sessionState == ClientSessionState.RECONNECTING || current.sessionState == ClientSessionState.STARTING_GAMING) {
-            return connectAndSyncTrustedHost(hostId)
+            return reconnectWithBackoff(hostId, maxAttempts = 2, baseDelayMs = 80L)
         }
         return current
     }

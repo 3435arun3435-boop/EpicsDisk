@@ -2,6 +2,7 @@ package dev.nexadesk.client.security
 
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import dev.nexadesk.client.model.StreamQualityConfig
 import dev.nexadesk.client.protocol.ClientCertificateBuilder
 import dev.nexadesk.client.protocol.SunshineCrypto
 import java.io.ByteArrayInputStream
@@ -187,9 +188,16 @@ data class TrustedHostRecord(
         "TrustedHostRecord(hostId=$hostId, displayName=$displayName, ip=$ipAddress, revoked=$revoked, sha256=${serverCertSha256.take(12)}...)"
 }
 
+data class ClientPreferences(
+    val quality: StreamQualityConfig = StreamQualityConfig(),
+    val controllerDeadzone: Float = 0.08f,
+    val allowPhoneVibrationFallback: Boolean = false
+)
+
 private data class VaultSnapshot(
     var identity: ClientIdentityMaterial? = null,
-    val hosts: MutableMap<String, TrustedHostRecord> = linkedMapOf()
+    val hosts: MutableMap<String, TrustedHostRecord> = linkedMapOf(),
+    var preferences: ClientPreferences = ClientPreferences()
 )
 
 /**
@@ -280,6 +288,17 @@ class PersistentKeystoreVault(
         snapshot = loadOrInitLocked()
     }
 
+    fun getClientPreferences(): ClientPreferences = synchronized(lock) {
+        snapshot.preferences
+    }
+
+    fun saveClientPreferences(preferences: ClientPreferences) = synchronized(lock) {
+        snapshot.preferences = preferences.copy(
+            controllerDeadzone = preferences.controllerDeadzone.coerceIn(0f, 0.35f)
+        )
+        persistLocked()
+    }
+
     companion object {
         private fun b64Encode(s: String): String =
             Base64.getUrlEncoder().withoutPadding().encodeToString(s.toByteArray(Charsets.UTF_8))
@@ -309,6 +328,15 @@ class PersistentKeystoreVault(
                     .append(h.lastSeenEpochSecs).append('|')
                     .append(h.revoked).append('\n')
             }
+            val p = snap.preferences
+            sb.append("PREF|")
+                .append(b64Encode(p.quality.resolution)).append('|')
+                .append(p.quality.fps).append('|')
+                .append(p.quality.bitrateKbps).append('|')
+                .append(b64Encode(p.quality.codec)).append('|')
+                .append(p.quality.audioFxOn).append('|')
+                .append(p.controllerDeadzone).append('|')
+                .append(p.allowPhoneVibrationFallback).append('\n')
             return sb.toString()
         }
 
@@ -340,6 +368,19 @@ class PersistentKeystoreVault(
                             revoked = parts[11].toBooleanStrictOrNull() ?: false
                         )
                         snap.hosts[rec.hostId] = rec
+                    }
+                    "PREF" -> if (parts.size >= 8) {
+                        snap.preferences = ClientPreferences(
+                            quality = StreamQualityConfig(
+                                resolution = b64Decode(parts[1]),
+                                fps = parts[2].toIntOrNull()?.coerceIn(30, 120) ?: 60,
+                                bitrateKbps = parts[3].toIntOrNull()?.coerceIn(4000, 50000) ?: 8000,
+                                codec = b64Decode(parts[4]),
+                                audioFxOn = parts[5].toBooleanStrictOrNull() ?: true
+                            ),
+                            controllerDeadzone = parts[6].toFloatOrNull()?.coerceIn(0f, 0.35f) ?: 0.08f,
+                            allowPhoneVibrationFallback = parts[7].toBooleanStrictOrNull() ?: false
+                        )
                     }
                 }
             }

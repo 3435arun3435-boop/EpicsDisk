@@ -5,6 +5,7 @@ import dev.nexadesk.client.discovery.DiscoverySource
 import dev.nexadesk.client.discovery.HostOnlineState
 import dev.nexadesk.client.model.ClientSessionState
 import dev.nexadesk.client.model.EngineMode
+import dev.nexadesk.client.model.StreamQualityConfig
 import dev.nexadesk.client.protocol.ClientCertificateBuilder
 import dev.nexadesk.client.protocol.HttpCallResult
 import dev.nexadesk.client.protocol.SunshineAppEntry
@@ -588,5 +589,57 @@ class RealSunshineIntegrationTest {
         assertEquals("Stopping gated Desktop mode must never send Sunshine /cancel", 0, transport.cancelCalls.size)
         assertEquals(ClientSessionState.GAMING_ACTIVE, afterDesktopStop.sessionState)
         assertTrue(afterDesktopStop.diagnostic.contains("CONDITIONAL_NOT_IMPLEMENTED"))
+    }
+
+    @Test
+    fun encryptedPreferencesPersistQualityDeadzoneAndPhoneHapticAcrossRestartsWithBackoffReconnect() {
+        val file = File(tempFolder.root, "prefs_and_backoff.vault")
+        val cipher = newCipher()
+        val transport = FakeSunshineHostProtocolTransport(hostPin = "9201")
+        val launcher = FakeMoonlightLauncher(installed = true)
+
+        // First launch: configure quality, deadzone (clamped), vibration fallback, and pair host
+        val vault1 = PersistentKeystoreVault(file, cipher)
+        val coord1 = AndroidGamingCoordinator(vault1, transport, launcher)
+        coord1.updateQuality(
+            StreamQualityConfig(
+                resolution = "1280x720",
+                fps = 60,
+                bitrateKbps = 6500,
+                codec = "H264",
+                audioFxOn = true
+            )
+        )
+        coord1.setControllerDeadzone(0.18f)
+        coord1.setPhoneVibrationFallback(true)
+
+        val discovered = coord1.addManualHostAndProbe("10.227.248.12").hosts.single()
+        val paired = coord1.pairHost(discovered, explicitPin4 = "9201")
+        assertEquals(ClientSessionState.READY, paired.sessionState)
+
+        // Simulated restart: fresh vault + coordinator reading the same encrypted vault file
+        val vault2 = PersistentKeystoreVault(file, cipher)
+        val coord2 = AndroidGamingCoordinator(vault2, transport, launcher)
+        val restored = coord2.currentSnapshot()
+        assertEquals("1280x720", restored.quality.resolution)
+        assertEquals(6500, restored.quality.bitrateKbps)
+        assertEquals("H264", restored.quality.codec)
+        assertEquals(0.18f, restored.controllerDeadzone, 0.001f)
+        assertTrue(restored.allowPhoneVibrationFallback)
+
+        // Connect saved trusted host cleanly -> READY
+        val synced = coord2.connectAndSyncTrustedHost("host-uuid-1234")
+        assertEquals(ClientSessionState.READY, synced.sessionState)
+
+        // Unreachable during backoff reports RECONNECTING honestly after bounded retries
+        transport.simulateOffline = true
+        val offlineRetry = coord2.reconnectWithBackoff("host-uuid-1234", maxAttempts = 2, baseDelayMs = 1L)
+        assertEquals(ClientSessionState.RECONNECTING, offlineRetry.sessionState)
+        assertTrue(offlineRetry.diagnostic.contains("2 attempt", ignoreCase = true))
+
+        // Recovery succeeds when host comes back online
+        transport.simulateOffline = false
+        val recovered = coord2.reconnectWithBackoff("host-uuid-1234", maxAttempts = 2, baseDelayMs = 1L)
+        assertEquals(ClientSessionState.READY, recovered.sessionState)
     }
 }

@@ -108,6 +108,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
         )
+        controllerBridge.setDeadzone(uiSnapshot.controllerDeadzone)
 
         nsdBrowser = AndroidNsdHostBrowser(
             context = this,
@@ -202,6 +203,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onDeadzoneChanged = { dz ->
                         controllerBridge.setDeadzone(dz)
+                        publishOnMain(coordinator.setControllerDeadzone(dz))
                     },
                     onTogglePhoneVibration = { enabled ->
                         publishOnMain(coordinator.setPhoneVibrationFallback(enabled))

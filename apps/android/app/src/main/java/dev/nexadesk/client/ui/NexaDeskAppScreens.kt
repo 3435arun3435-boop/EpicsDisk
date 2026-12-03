@@ -30,7 +30,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -98,7 +97,7 @@ fun NexaDeskClientApp(
     var manualIp by remember { mutableStateOf("") }
     var manualError by remember { mutableStateOf<String?>(null) }
     var pointerMode by remember { mutableStateOf(touchController.mode) }
-    var deadzone by remember { mutableFloatStateOf(0.08f) }
+    val deadzone = snapshot.controllerDeadzone
 
     Scaffold(
         modifier = Modifier.semantics { testTagsAsResourceId = true },
@@ -560,10 +559,7 @@ fun NexaDeskClientApp(
                             Text("Radial Stick Dead-Zone: ${(deadzone * 100).toInt()}%")
                             Slider(
                                 value = deadzone,
-                                onValueChange = {
-                                    deadzone = it
-                                    onDeadzoneChanged(it)
-                                },
+                                onValueChange = { onDeadzoneChanged(it) },
                                 valueRange = 0f..0.35f
                             )
                             Row(verticalAlignment = Alignment.CenterVertically) {
