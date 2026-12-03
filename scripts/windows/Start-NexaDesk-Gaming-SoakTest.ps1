@@ -202,7 +202,8 @@ $deadline = if ($DurationSeconds -gt 0) { $startTime.AddSeconds($DurationSeconds
 
 # Run slow WMI (Get-PnpDevice) and EventLog (Get-WinEvent) checks asynchronously outside the 1s sample loop
 $slowProbeScript = {
-    param([datetime]$SinceUtc)
+    param([datetime]$SinceTime)
+    $probeStartedAt = Get-Date
     $vb = $false
     $ctrl = 0
     $hdr = 0
@@ -213,16 +214,19 @@ $slowProbeScript = {
         $ctrl = @(Get-PnpDevice -Class HIDClass,System,Xbox360Peripherals -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'OK' -and $_.FriendlyName -match 'Xbox 360 Controller|XINPUT' }).Count
     } catch { }
     try {
-        $hdr = @(Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Display'; Id=4125; StartTime=$SinceUtc} -ErrorAction SilentlyContinue).Count
+        $hdr = @(Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Display'; Id=4125; StartTime=$SinceTime} -ErrorAction SilentlyContinue).Count
     } catch { }
     return [pscustomobject]@{
-        VbCableOk    = $vb
-        CtrlCount    = $ctrl
-        Hdr4125Delta = $hdr
-        CheckedAtUtc = (Get-Date)
+        VbCableOk      = $vb
+        CtrlCount      = $ctrl
+        Hdr4125Delta   = $hdr
+        ProbeStartedAt = $probeStartedAt
     }
 }
-$slowPs = $null
+$slowRunspace = [runspacefactory]::CreateRunspace()
+$slowRunspace.Open()
+$slowPs = [powershell]::Create()
+$slowPs.Runspace = $slowRunspace
 $slowHandle = $null
 $lastSlowStartAt = [datetime]::MinValue
 
@@ -297,9 +301,9 @@ try {
             } catch { }
         }
 
-        # 4. Non-blocking background poll of slow WMI PnP + Event 4125 checks (~12s cadence)
+        # 4. Non-blocking background poll of slow WMI PnP + Event 4125 checks (~12s cadence on single reused Runspace)
         $hdr4125Delta = 0
-        if ($null -ne $slowPs -and $null -ne $slowHandle -and $slowHandle.IsCompleted) {
+        if ($null -ne $slowHandle -and $slowHandle.IsCompleted) {
             try {
                 $probeOut = $slowPs.EndInvoke($slowHandle) | Select-Object -Last 1
                 if ($probeOut) {
@@ -307,23 +311,20 @@ try {
                     $ctrlCount = [int]$probeOut.CtrlCount
                     $hdr4125Delta = [int]$probeOut.Hdr4125Delta
                     $totalHdr4125 += $hdr4125Delta
-                    $lastHdrCheck = $probeOut.CheckedAtUtc
+                    $lastHdrCheck = $probeOut.ProbeStartedAt
                 }
             } catch { }
             finally {
-                $slowPs.Dispose()
-                $slowPs = $null
                 $slowHandle = $null
             }
         }
-        if ($null -eq $slowPs -and ($now - $lastSlowStartAt).TotalSeconds -ge 12) {
+        if ($null -eq $slowHandle -and ($now - $lastSlowStartAt).TotalSeconds -ge 12) {
             try {
                 $lastSlowStartAt = $now
-                $slowPs = [powershell]::Create()
+                $slowPs.Commands.Clear()
                 [void]$slowPs.AddScript($slowProbeScript).AddArgument($lastHdrCheck)
                 $slowHandle = $slowPs.BeginInvoke()
             } catch {
-                if ($slowPs) { $slowPs.Dispose(); $slowPs = $null }
                 $slowHandle = $null
             }
         }
@@ -351,6 +352,7 @@ try {
         $clientRtt = $null
         if ($ClientIp -and $ClientIp -ne '127.0.0.1') {
             $pingTotalCount++
+            $ping = $null
             try {
                 $ping = New-Object System.Net.NetworkInformation.Ping
                 $reply = $ping.Send($ClientIp, 450)
@@ -362,10 +364,11 @@ try {
                     $pingFailCount++
                     $consecutivePingFails++
                 }
-                $ping.Dispose()
             } catch {
                 $pingFailCount++
                 $consecutivePingFails++
+            } finally {
+                if ($ping) { $ping.Dispose() }
             }
         }
 
@@ -373,6 +376,7 @@ try {
         $nvTimeoutDelta = 0; $wsa10055Delta = 0; $activeSess = if ($sunUdpActive) { 1 } else { 0 }
         if ($sunUdpActive -and $maxObservedSessions -lt 1) { $maxObservedSessions = 1 }
         if ($SunshineLogPath -and (Test-Path $SunshineLogPath -PathType Leaf)) {
+            $fs = $null; $sr = $null
             try {
                 $len = (Get-Item $SunshineLogPath).Length
                 if ($len -lt $sunLogOffset) { $sunLogOffset = 0L }
@@ -381,7 +385,6 @@ try {
                     [void]$fs.Seek($sunLogOffset, [System.IO.SeekOrigin]::Begin)
                     $sr = New-Object System.IO.StreamReader($fs)
                     $chunk = $sr.ReadToEnd()
-                    $sr.Close(); $fs.Close()
                     $sunLogOffset = $len
                     foreach ($l in ($chunk -split "`r?`n")) {
                         if ($l -match 'NvEnc: frame .* encode wait timeout') { $nvTimeoutDelta++ }
@@ -396,6 +399,10 @@ try {
                     $totalWsaEnobufs += $wsa10055Delta
                 }
             } catch { }
+            finally {
+                if ($sr) { $sr.Dispose() }
+                if ($fs) { $fs.Dispose() }
+            }
         }
 
         # 8. Event classification (acute spikes recorded immediately; sustained thresholds deduplicated via 30s cooldown)
@@ -432,7 +439,7 @@ try {
         if ($null -ne $nvencUtil -and $nvencUtil -ge 85) {
             [void](Add-NexaDeskStutterWithCooldown -Tracker $stutterTracker -Timestamp $now -Cause 'NVENC_ENCODING_BOTTLENECK' -Confidence 'HIGH' `
                 -Observed "nvenc_util_pct=$nvencUtil%" `
-                -Recommendation 'Lower stream target resolution/FPS cleanly.')
+                -Recommendation 'Lower stream target resolution/FPS cleanly.' -Sustained)
         }
         if ($null -ne $clientRtt -and $clientRtt -ge 50.0) {
             [void](Add-NexaDeskStutterWithCooldown -Tracker $stutterTracker -Timestamp $now -Cause 'NETWORK_JITTER' -Confidence 'MEDIUM' `
@@ -481,7 +488,9 @@ try {
         if ($sleepMs -gt 50) { Start-Sleep -Milliseconds $sleepMs }
     }
 } finally {
+    if ($slowHandle -and -not $slowHandle.IsCompleted) { try { $slowPs.Stop() } catch { } }
     if ($slowPs) { try { $slowPs.Dispose() } catch { } }
+    if ($slowRunspace) { try { $slowRunspace.Close(); $slowRunspace.Dispose() } catch { } }
     $avgRtt = $null; $medRtt = $null; $p95Rtt = $null; $jitterRtt = $null; $lossPct = $null
     if ($pingTotalCount -gt 0) {
         $lossPct = [math]::Round(($pingFailCount / $pingTotalCount) * 100.0, 2)

@@ -543,19 +543,21 @@ function Add-NexaDeskStutterWithCooldown {
         [Parameter(Mandatory = $true)][string]$Cause,
         [Parameter(Mandatory = $true)][string]$Confidence,
         [Parameter(Mandatory = $true)][string]$Observed,
-        [Parameter(Mandatory = $true)][string]$Recommendation
+        [Parameter(Mandatory = $true)][string]$Recommendation,
+        [switch]$Sustained
     )
     $utc = $Timestamp.ToUniversalTime()
-    $isSustained = $Tracker.SustainedCauses -contains $Cause
-    if ($isSustained -and $Tracker.LastEmittedUtc.ContainsKey($Cause)) {
-        $elapsed = ($utc - $Tracker.LastEmittedUtc[$Cause]).TotalSeconds
+    $isSustained = [bool]$Sustained -or ($Tracker.SustainedCauses -contains $Cause)
+    $cooldownKey = "$Cause`:sustained"
+    if ($isSustained -and $Tracker.LastEmittedUtc.ContainsKey($cooldownKey)) {
+        $elapsed = ($utc - $Tracker.LastEmittedUtc[$cooldownKey]).TotalSeconds
         if ($elapsed -lt $Tracker.CooldownSeconds) {
             $Tracker.SuppressedCount++
             return $false
         }
     }
     if ($isSustained) {
-        $Tracker.LastEmittedUtc[$Cause] = $utc
+        $Tracker.LastEmittedUtc[$cooldownKey] = $utc
     }
     $Tracker.Events.Add([ordered]@{
         timestampUtc   = $utc.ToString('o')

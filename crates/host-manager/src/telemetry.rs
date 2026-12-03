@@ -51,7 +51,9 @@ pub struct HostTelemetrySample {
     pub notes: Vec<String>,
 }
 
-/// Optional client-supplied Moonlight Android performance overlay telemetry.
+/// Optional client-supplied Moonlight Android performance overlay & post-session device health telemetry.
+/// Note: `pending_audio_ms`, `client_skin_temp_c`, and `client_skin_throttle_c` support offline ADB/logcat
+/// ingestion and future native Android telemetry streaming; they are not yet streamed live over LAN by `apps/android`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
 pub struct ClientOverlayMetrics {
     pub host_processing_ms: Option<f32>,

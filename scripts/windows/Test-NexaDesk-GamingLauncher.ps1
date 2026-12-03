@@ -140,9 +140,12 @@ $added2 = Add-NexaDeskStutterWithCooldown -Tracker $tracker -Timestamp ($t0.AddS
 $added3 = Add-NexaDeskStutterWithCooldown -Tracker $tracker -Timestamp ($t0.AddSeconds(31)) -Cause 'VRAM_PRESSURE' -Confidence 'HIGH' -Observed 'vram=91%' -Recommendation 'Lower textures'
 $addedAcute1 = Add-NexaDeskStutterWithCooldown -Tracker $tracker -Timestamp ($t0.AddSeconds(2)) -Cause 'NVENC_ENCODING_BOTTLENECK' -Confidence 'HIGH' -Observed 'nvenc_delta=1' -Recommendation 'Disable Auto HDR'
 $addedAcute2 = Add-NexaDeskStutterWithCooldown -Tracker $tracker -Timestamp ($t0.AddSeconds(3)) -Cause 'NVENC_ENCODING_BOTTLENECK' -Confidence 'HIGH' -Observed 'nvenc_delta=1' -Recommendation 'Disable Auto HDR'
+$addedSustainedNvenc1 = Add-NexaDeskStutterWithCooldown -Tracker $tracker -Timestamp ($t0.AddSeconds(4)) -Cause 'NVENC_ENCODING_BOTTLENECK' -Confidence 'HIGH' -Observed 'nvenc_util_pct=90%' -Recommendation 'Lower target FPS' -Sustained
+$addedSustainedNvenc2 = Add-NexaDeskStutterWithCooldown -Tracker $tracker -Timestamp ($t0.AddSeconds(5)) -Cause 'NVENC_ENCODING_BOTTLENECK' -Confidence 'HIGH' -Observed 'nvenc_util_pct=91%' -Recommendation 'Lower target FPS' -Sustained
+$addedAcute3 = Add-NexaDeskStutterWithCooldown -Tracker $tracker -Timestamp ($t0.AddSeconds(6)) -Cause 'NVENC_ENCODING_BOTTLENECK' -Confidence 'HIGH' -Observed 'nvenc_delta=2' -Recommendation 'Disable Auto HDR'
 Assert-True ($added1 -eq $true -and $added2 -eq $false -and $added3 -eq $true) 'Sustained VRAM_PRESSURE deduplicates within 30s cooldown and re-emits after expiry'
-Assert-True ($addedAcute1 -eq $true -and $addedAcute2 -eq $true) 'Acute NVENC_ENCODING_BOTTLENECK bursts are never suppressed by cooldown'
-Assert-True ($tracker.SuppressedCount -eq 1 -and $tracker.Events.Count -eq 4) 'Tracker counts suppressed VRAM duplicates accurately'
+Assert-True ($addedAcute1 -eq $true -and $addedAcute2 -eq $true -and $addedSustainedNvenc1 -eq $true -and $addedSustainedNvenc2 -eq $false -and $addedAcute3 -eq $true) 'Sustained NVENC high util deduplicates cleanly without ever hiding acute NVENC timeout events'
+Assert-True ($tracker.SuppressedCount -eq 2 -and $tracker.Events.Count -eq 6) 'Tracker counts suppressed sustained duplicates accurately while preserving acute spikes'
 
 $parsedWirelessIp = Resolve-NexaDeskAdbIpFromLines -DevicesOutput @(
     '* daemon not running; starting now at tcp:5037',

@@ -51,7 +51,19 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
-      - run: cd apps/android && chmod +x gradlew && ./gradlew testDebugUnitTest assembleDebug --no-daemon
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Verify Gradle plugin resolution (with transient network retry)
+        run: |
+          cd apps/android && chmod +x gradlew
+          if ! ./gradlew :help --no-daemon --stacktrace --info; then
+            echo "First plugin resolution attempt failed; checking repository reachability and retrying once..."
+            curl -fsSIL "https://repo.maven.apache.org/maven2/org/jetbrains/kotlin/plugin/compose/org.jetbrains.kotlin.plugin.compose.gradle.plugin/2.2.20/org.jetbrains.kotlin.plugin.compose.gradle.plugin-2.2.20.pom" || true
+            curl -fsSIL "https://plugins.gradle.org/m2/org/jetbrains/kotlin/plugin/compose/org.jetbrains.kotlin.plugin.compose.gradle.plugin/2.2.20/org.jetbrains.kotlin.plugin.compose.gradle.plugin-2.2.20.pom" || true
+            sleep 5
+            ./gradlew :help --no-daemon --stacktrace --info --refresh-dependencies
+          fi
+      - name: Run Android unit tests and assemble debug APK
+        run: cd apps/android && ./gradlew testDebugUnitTest assembleDebug --no-daemon --stacktrace
       - name: Upload Android Debug APK and JUnit Reports
         if: success()
         uses: actions/upload-artifact@v4
