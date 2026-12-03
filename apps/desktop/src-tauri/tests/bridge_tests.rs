@@ -456,3 +456,94 @@ fn test_bridge_error_from_host_error() {
     ));
     assert!(e.manager_not_running);
 }
+
+#[test]
+fn test_bridge_validates_incident_notes_and_profile_presets_before_ipc() {
+    let transport = Arc::new(MockTransport::new(false));
+    let bridge = HostManagerBridge::with_transport(r"\\.\pipe\test-pipe", None, transport.clone());
+
+    let too_long = "x".repeat(281);
+    let err_len = bridge.mark_incident(Some(too_long)).unwrap_err();
+    assert_eq!(err_len.code, "invalid_ipc_request");
+
+    let err_ctrl = bridge
+        .mark_incident(Some("\u{0000}\u{0007}".to_string()))
+        .unwrap_err();
+    assert_eq!(err_ctrl.code, "invalid_ipc_request");
+
+    let err_preset = bridge
+        .recommend_gaming_profile("turbo_fake_mode")
+        .unwrap_err();
+    assert_eq!(err_preset.code, "invalid_ipc_request");
+    assert_eq!(transport.state.lock().unwrap().commands_seen.len(), 0);
+}
+
+#[cfg(windows)]
+#[test]
+fn test_bridge_remaining_7_ipc_commands_end_to_end_over_pipe() {
+    use nexadesk_desktop_lib::bridge::WindowsPipeTransport;
+    use nexadesk_host_manager::ipc::serve_pipe_loop;
+
+    let pipe_name = format!(r"\\.\pipe\nexadesk-tauri-7cmds-test-{}", std::process::id());
+    let server_pipe = pipe_name.clone();
+    let handle = std::thread::spawn(move || {
+        let mut mgr = HostManager::new(
+            Box::new(LiveMockProc),
+            Box::new(LiveMockProbe),
+            GamingSunshineAdapter::with_executable(Some(PathBuf::from(r"C:\Mock\sunshine.exe"))),
+            DesktopNexaAdapter::with_executable(Some(PathBuf::from(r"C:\Mock\nexa-agent.exe"))),
+        );
+        serve_pipe_loop(&server_pipe, None, &mut mgr, None)
+    });
+
+    let bridge =
+        HostManagerBridge::with_transport(&pipe_name, None, Arc::new(WindowsPipeTransport));
+
+    let mut telemetry = None;
+    for _ in 0..25 {
+        if let Ok(report) = bridge.get_gaming_telemetry() {
+            telemetry = Some(report);
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(40));
+    }
+    let report = telemetry.expect("get_gaming_telemetry should succeed over live pipe");
+    assert_eq!(report.sample.ram_total_mb, 16384);
+
+    let marker = bridge
+        .mark_incident(Some("  stutter during menu transition \n".to_string()))
+        .expect("mark_incident should succeed");
+    assert_eq!(marker.note, "stutter during menu transition");
+
+    let paths = bridge
+        .get_network_paths()
+        .expect("get_network_paths should succeed");
+    assert!(!paths.transparent_roaming_supported);
+
+    let rec = bridge
+        .recommend_gaming_profile("smooth_gameplay")
+        .expect("recommend_gaming_profile should succeed");
+    assert!(!rec.sunshine_conf_mutated);
+
+    let audio = bridge
+        .get_desktop_audio_audit()
+        .expect("get_desktop_audio_audit should succeed");
+    assert!(!audio.physical_audio_playback_verified);
+
+    let gamepad = bridge
+        .get_virtual_gamepad_status()
+        .expect("get_virtual_gamepad_status should succeed");
+    assert!(!gamepad.live_viiper_verified);
+
+    let sess = bridge
+        .set_session_permissions(SessionPermissions {
+            view: true,
+            input: false,
+            audio: true,
+        })
+        .expect("set_session_permissions should update when no dynamic restriction blocks it");
+    assert!(!sess.permissions.input);
+
+    let _ = bridge.shutdown_host_manager().unwrap();
+    handle.join().unwrap().unwrap();
+}

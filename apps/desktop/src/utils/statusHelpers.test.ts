@@ -6,7 +6,9 @@ import {
   deriveHostManagerStatus,
   extractBridgeError,
   formatOwnershipLabel,
+  normalizeQualityPreset,
   redactDisplayText,
+  validateIncidentNote,
 } from "./statusHelpers.ts";
 
 function makeSnapshot(overrides: Partial<HostStatusSnapshot> = {}): HostStatusSnapshot {
@@ -120,4 +122,12 @@ test("redactDisplayText strips pin= and token= values", () => {
   assert.equal(redactDisplayText("pair pin=4829 token=secret"), "pair pin=<REDACTED> token=<REDACTED>");
   const extracted = extractBridgeError(new Error("password=hunter2 failed"));
   assert.equal(extracted.message, "password=<REDACTED> failed");
+});
+
+test("validateIncidentNote and normalizeQualityPreset enforce clean IPC bounds", () => {
+  assert.equal(validateIncidentNote("  stutter in cut-scene  ").ok, true);
+  assert.equal(validateIncidentNote("  stutter  ").sanitized, "stutter");
+  assert.equal(validateIncidentNote("x".repeat(281)).ok, false);
+  assert.equal(normalizeQualityPreset("smooth_gameplay"), "smooth_gameplay");
+  assert.equal(normalizeQualityPreset("UNKNOWN"), null);
 });

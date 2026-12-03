@@ -1,14 +1,18 @@
-import React from "react";
-import { Activity, Gamepad2, Play, RotateCcw, ShieldCheck, Square } from "lucide-react";
+import React, { useState } from "react";
+import { Activity, AlertTriangle, Gamepad2, Play, RotateCcw, ShieldCheck, Square } from "lucide-react";
 import type {
+  AdaptiveProfileRecommendation,
   BridgeError,
   GamingActionResult,
+  GamingQualityPreset,
+  GamingTelemetryReport,
   HostStatusSnapshot,
+  IncidentMarker,
   UiGamingStatus,
   UiHostManagerStatus,
   WindowsCapabilityReport,
 } from "../types/host";
-import { formatOwnershipLabel } from "../utils/statusHelpers";
+import { formatOwnershipLabel, validateIncidentNote } from "../utils/statusHelpers";
 import { StatusBadge } from "./StatusBadge";
 
 interface GamingPageProps {
@@ -16,6 +20,10 @@ interface GamingPageProps {
   gamingStatus: UiGamingStatus;
   hostStatus: HostStatusSnapshot | null;
   capabilities: WindowsCapabilityReport | null;
+  gamingTelemetry: GamingTelemetryReport | null;
+  profileRec: AdaptiveProfileRecommendation | null;
+  selectedPreset: GamingQualityPreset;
+  lastIncident: IncidentMarker | null;
   lastActionResult: GamingActionResult | null;
   lastError: BridgeError | null;
   busyAction: string | null;
@@ -23,15 +31,27 @@ interface GamingPageProps {
   onStopGaming: () => void;
   onRestartGaming: () => void;
   onCheckHealth: () => void;
+  onSelectPreset: (preset: GamingQualityPreset) => void;
+  onMarkIncident: (note: string) => Promise<boolean>;
 }
 
 const EXPECTED_TCP_PORTS = [47984, 47989, 47990, 48010];
+const PRESETS: Array<{ id: GamingQualityPreset; label: string }> = [
+  { id: "quality", label: "Quality" },
+  { id: "balanced", label: "Balanced" },
+  { id: "smooth_gameplay", label: "Smooth Gameplay" },
+  { id: "low_latency", label: "Low Latency" },
+];
 
 export const GamingPage: React.FC<GamingPageProps> = ({
   hostManagerStatus,
   gamingStatus,
   hostStatus,
   capabilities,
+  gamingTelemetry,
+  profileRec,
+  selectedPreset,
+  lastIncident,
   lastActionResult,
   lastError,
   busyAction,
@@ -39,13 +59,34 @@ export const GamingPage: React.FC<GamingPageProps> = ({
   onStopGaming,
   onRestartGaming,
   onCheckHealth,
+  onSelectPreset,
+  onMarkIncident,
 }) => {
+  const [incidentDraft, setIncidentDraft] = useState("");
+  const [incidentValidationError, setIncidentValidationError] = useState<string | null>(null);
   const managerRunning = hostManagerStatus === "RUNNING";
   const sunshineEngine = capabilities?.engines.find((e) => e.engine_id === "sunshine");
   const isExternal =
     hostStatus?.gaming_pid !== null &&
     hostStatus?.gaming_pid !== undefined &&
     !hostStatus.gaming_managed_by_nexadesk;
+
+  const activeProfile = profileRec ?? gamingTelemetry?.recommended_profile ?? null;
+  const sample = gamingTelemetry?.sample ?? null;
+
+  const handlePinIncident = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const check = validateIncidentNote(incidentDraft);
+    if (!check.ok || !check.sanitized) {
+      setIncidentValidationError(check.error ?? "Invalid incident note.");
+      return;
+    }
+    setIncidentValidationError(null);
+    const saved = await onMarkIncident(check.sanitized);
+    if (saved) {
+      setIncidentDraft("");
+    }
+  };
 
   return (
     <div className="page-grid">
@@ -243,6 +284,138 @@ export const GamingPage: React.FC<GamingPageProps> = ({
               </dd>
             </div>
           </dl>
+        </section>
+      </div>
+
+      <div className="split-grid">
+        <section className="card">
+          <div className="card-header">
+            <h3>Live Host Telemetry & Stutter Events</h3>
+            <StatusBadge label={sample?.stream_active_udp ? "STREAM_ACTIVE" : "IDLE"} />
+          </div>
+          {!sample ? (
+            <p className="empty-state">Start Host Manager and Refresh to inspect live GPU/CPU telemetry.</p>
+          ) : (
+            <>
+              <dl className="kv-list">
+                <div>
+                  <dt>CPU / RAM</dt>
+                  <dd>
+                    {sample.cpu_total_pct !== null ? `${sample.cpu_total_pct.toFixed(1)}%` : "N/A"} ·{" "}
+                    {sample.ram_used_mb} / {sample.ram_total_mb} MB
+                  </dd>
+                </div>
+                <div>
+                  <dt>GPU Temp / Load / NVENC</dt>
+                  <dd>
+                    {sample.gpu_temp_c !== null ? `${sample.gpu_temp_c.toFixed(0)}°C` : "—"} · GPU{" "}
+                    {sample.gpu_util_pct !== null ? `${sample.gpu_util_pct}%` : "—"} · NVENC{" "}
+                    {sample.nvenc_encoder_util_pct !== null
+                      ? `${sample.nvenc_encoder_util_pct}%`
+                      : "—"}
+                  </dd>
+                </div>
+                <div>
+                  <dt>VRAM Usage</dt>
+                  <dd>
+                    {sample.vram_used_mb !== null && sample.vram_total_mb !== null
+                      ? `${sample.vram_used_mb} / ${sample.vram_total_mb} MB (${
+                          sample.vram_pressure_pct?.toFixed(1) ?? "—"
+                        }%)`
+                      : "Not reported"}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Game FPS vs Stream FPS</dt>
+                  <dd>
+                    Game: {sample.game_rendered_fps ?? "NOT_MEASURED"} · Stream target:{" "}
+                    {sample.stream_target_fps ?? "—"} fps · Client:{" "}
+                    <code>{sample.client_telemetry_status}</code>
+                  </dd>
+                </div>
+              </dl>
+              {gamingTelemetry?.detected_stutters.length ? (
+                <ul className="warning-list">
+                  {gamingTelemetry.detected_stutters.map((s, idx) => (
+                    <li key={idx}>
+                      <strong>{s.cause}</strong> ({s.confidence}): {s.observed_metric} —{" "}
+                      {s.recommended_correction}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="small-help">No active host stutter triggers detected in current sample.</p>
+              )}
+            </>
+          )}
+        </section>
+
+        <section className="card">
+          <div className="card-header">
+            <h3>Adaptive Profile Advice & Incident Marker</h3>
+            <AlertTriangle size={18} />
+          </div>
+          <div className="action-bar" style={{ marginBottom: 12 }}>
+            {PRESETS.map((p) => (
+              <button
+                key={p.id}
+                type="button"
+                className={`btn btn-sm ${selectedPreset === p.id ? "btn-primary" : "btn-secondary"}`}
+                disabled={!managerRunning || busyAction !== null}
+                onClick={() => onSelectPreset(p.id)}
+              >
+                {busyAction === "recommend_profile" && selectedPreset === p.id
+                  ? "Evaluating..."
+                  : p.label}
+              </button>
+            ))}
+          </div>
+          {activeProfile && (
+            <dl className="kv-list" style={{ marginBottom: 12 }}>
+              <div>
+                <dt>Recommended Target</dt>
+                <dd>
+                  {activeProfile.resolution} @ {activeProfile.stream_fps_target} fps ·{" "}
+                  {(activeProfile.bitrate_kbps / 1000).toFixed(1)} Mbps ({activeProfile.codec}) · Audio
+                  FX {activeProfile.audio_fx_on ? "ON" : "OFF"}
+                </dd>
+              </div>
+              <div>
+                <dt>Read-Only Guard</dt>
+                <dd>
+                  sunshine.conf mutated: <code>{String(activeProfile.sunshine_conf_mutated)}</code> ·{" "}
+                  {activeProfile.rationale}
+                </dd>
+              </div>
+            </dl>
+          )}
+          <form onSubmit={(e) => void handlePinIncident(e)} className="action-bar">
+            <input
+              type="text"
+              value={incidentDraft}
+              maxLength={280}
+              placeholder="Note stutter / lag symptom (max 280 chars)..."
+              disabled={!managerRunning || busyAction !== null}
+              onChange={(e) => setIncidentDraft(e.target.value)}
+              style={{ flex: 1, minWidth: 180, padding: "6px 10px" }}
+            />
+            <button
+              type="submit"
+              className="btn btn-secondary btn-sm"
+              disabled={!managerRunning || busyAction !== null}
+            >
+              {busyAction === "mark_incident" ? "Marking..." : "Mark Incident"}
+            </button>
+          </form>
+          {incidentValidationError && (
+            <p className="text-danger small-help">{incidentValidationError}</p>
+          )}
+          {lastIncident && (
+            <p className="small-help">
+              Last marker @ {new Date(lastIncident.timestamp_epoch_ms).toLocaleTimeString()}:{" "}
+              {lastIncident.note}
+            </p>
+          )}
         </section>
       </div>
     </div>

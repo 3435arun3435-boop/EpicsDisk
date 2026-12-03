@@ -7,7 +7,9 @@ pub mod tray;
 
 use bridge::{BridgeError, HostManagerBridge, ShutdownAck};
 use nexadesk_host_manager::{
-    DesktopStatusSnapshot, GamingActionResult, HostStatusSnapshot, SessionStatus,
+    AdaptiveProfileRecommendation, DesktopAudioAuditReport, DesktopStatusSnapshot,
+    FailoverDecision, GamingActionResult, GamingTelemetryReport, HostStatusSnapshot,
+    IncidentMarker, SessionPermissions, SessionStatus, VirtualGamepadMatrix,
     WindowsCapabilityReport,
 };
 use std::sync::atomic::Ordering;
@@ -141,6 +143,64 @@ async fn shutdown_host_manager<R: Runtime>(
     res
 }
 
+#[tauri::command]
+async fn get_gaming_telemetry(
+    bridge: State<'_, HostManagerBridge>,
+) -> Result<GamingTelemetryReport, BridgeError> {
+    run_blocking_bridge(bridge.inner().clone(), |b| b.get_gaming_telemetry()).await
+}
+
+#[tauri::command]
+async fn mark_incident(
+    bridge: State<'_, HostManagerBridge>,
+    note: Option<String>,
+) -> Result<IncidentMarker, BridgeError> {
+    run_blocking_bridge(bridge.inner().clone(), move |b| b.mark_incident(note)).await
+}
+
+#[tauri::command]
+async fn get_network_paths(
+    bridge: State<'_, HostManagerBridge>,
+) -> Result<FailoverDecision, BridgeError> {
+    run_blocking_bridge(bridge.inner().clone(), |b| b.get_network_paths()).await
+}
+
+#[tauri::command]
+async fn recommend_gaming_profile(
+    bridge: State<'_, HostManagerBridge>,
+    preset: String,
+) -> Result<AdaptiveProfileRecommendation, BridgeError> {
+    run_blocking_bridge(bridge.inner().clone(), move |b| {
+        b.recommend_gaming_profile(&preset)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn get_desktop_audio_audit(
+    bridge: State<'_, HostManagerBridge>,
+) -> Result<DesktopAudioAuditReport, BridgeError> {
+    run_blocking_bridge(bridge.inner().clone(), |b| b.get_desktop_audio_audit()).await
+}
+
+#[tauri::command]
+async fn get_virtual_gamepad_status(
+    bridge: State<'_, HostManagerBridge>,
+) -> Result<VirtualGamepadMatrix, BridgeError> {
+    run_blocking_bridge(bridge.inner().clone(), |b| b.get_virtual_gamepad_status()).await
+}
+
+#[tauri::command]
+async fn set_session_permissions(
+    bridge: State<'_, HostManagerBridge>,
+    permissions: SessionPermissions,
+) -> Result<SessionStatus, BridgeError> {
+    run_blocking_bridge(bridge.inner().clone(), move |b| {
+        b.set_session_permissions(permissions)
+    })
+    .await
+}
+
 /// Launches the Tauri 2 Windows System Tray + Native Host Control Dashboard.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -183,6 +243,13 @@ pub fn run() {
             emergency_disconnect,
             start_host_manager,
             shutdown_host_manager,
+            get_gaming_telemetry,
+            mark_incident,
+            get_network_paths,
+            recommend_gaming_profile,
+            get_desktop_audio_audit,
+            get_virtual_gamepad_status,
+            set_session_permissions,
         ])
         .run(tauri::generate_context!())
         .expect("error while running NexaDesk desktop application");

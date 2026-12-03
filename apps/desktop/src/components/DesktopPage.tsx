@@ -1,18 +1,47 @@
 import React from "react";
-import { Lock, Monitor, ShieldOff } from "lucide-react";
-import type { DesktopStatusSnapshot, WindowsCapabilityReport } from "../types/host";
+import { Lock, Monitor, ShieldCheck, ShieldOff } from "lucide-react";
+import type {
+  BridgeError,
+  DesktopAudioAuditReport,
+  DesktopStatusSnapshot,
+  SessionPermissions,
+  SessionStatus,
+  WindowsCapabilityReport,
+} from "../types/host";
 import { StatusBadge } from "./StatusBadge";
 
 interface DesktopPageProps {
   desktopStatus: DesktopStatusSnapshot | null;
   capabilities: WindowsCapabilityReport | null;
+  sessionStatus: SessionStatus | null;
+  audioAudit: DesktopAudioAuditReport | null;
+  busy: boolean;
+  lastError: BridgeError | null;
+  onUpdatePermissions: (permissions: SessionPermissions) => void;
 }
 
 export const DesktopPage: React.FC<DesktopPageProps> = ({
   desktopStatus,
   capabilities,
+  sessionStatus,
+  audioAudit,
+  busy,
+  lastError,
+  onUpdatePermissions,
 }) => {
   const desktopEngine = capabilities?.engines.find((e) => e.mode === "desktop");
+  const perms: SessionPermissions = sessionStatus?.permissions ?? {
+    view: true,
+    input: true,
+    audio: true,
+  };
+
+  const togglePermission = (key: keyof SessionPermissions) => {
+    onUpdatePermissions({
+      ...perms,
+      [key]: !perms[key],
+    });
+  };
 
   return (
     <div className="page-grid">
@@ -99,7 +128,44 @@ export const DesktopPage: React.FC<DesktopPageProps> = ({
         </section>
 
         <section className="card">
-          <h3>Current Known Limitations</h3>
+          <h3>Current Known Limitations & Session Permissions</h3>
+          <div className="action-bar" style={{ marginBottom: 12 }}>
+            <button
+              type="button"
+              className={`btn btn-sm ${perms.view ? "btn-primary" : "btn-secondary"}`}
+              disabled={!sessionStatus || busy}
+              onClick={() => togglePermission("view")}
+            >
+              <ShieldCheck size={14} /> View: {perms.view ? "ON" : "OFF"}
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${perms.input ? "btn-primary" : "btn-secondary"}`}
+              disabled={!sessionStatus || busy}
+              onClick={() => togglePermission("input")}
+            >
+              Input: {perms.input ? "ON" : "OFF"}
+            </button>
+            <button
+              type="button"
+              className={`btn btn-sm ${perms.audio ? "btn-primary" : "btn-secondary"}`}
+              disabled={!sessionStatus || busy}
+              onClick={() => togglePermission("audio")}
+            >
+              Audio: {perms.audio ? "ON" : "OFF"}
+            </button>
+          </div>
+          {lastError && (
+            <p className="text-danger small-help">
+              [{lastError.code}] {lastError.message}
+            </p>
+          )}
+          {audioAudit && (
+            <p className="small-help">
+              Audio audit: native=<code>{audioAudit.native_wasapi_status}</code> · browser=
+              <code>{audioAudit.browser_viewer_status}</code>
+            </p>
+          )}
           <ul className="warning-list">
             {(
               desktopStatus?.limits ?? [

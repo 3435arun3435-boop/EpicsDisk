@@ -110,3 +110,39 @@ export function formatOwnershipLabel(
   }
   return "EXTERNAL_UNMANAGED (Protected from Termination)";
 }
+
+export type ValidPreset = "quality" | "balanced" | "smooth_gameplay" | "low_latency";
+
+export function normalizeQualityPreset(preset: string): ValidPreset | null {
+  const normalized = preset.trim().toLowerCase();
+  if (
+    normalized === "quality" ||
+    normalized === "balanced" ||
+    normalized === "smooth_gameplay" ||
+    normalized === "low_latency"
+  ) {
+    return normalized;
+  }
+  return null;
+}
+
+export function validateIncidentNote(raw: string): {
+  ok: boolean;
+  sanitized?: string;
+  error?: string;
+} {
+  const stripped = [...raw]
+    .filter((ch) => {
+      const code = ch.charCodeAt(0);
+      return code >= 32 && code !== 127;
+    })
+    .join("")
+    .trim();
+  if (!stripped) {
+    return { ok: false, error: "Enter a short note describing the stutter or lag." };
+  }
+  if ([...stripped].length > 280) {
+    return { ok: false, error: "Incident note must be 280 characters or fewer." };
+  }
+  return { ok: true, sanitized: redactDisplayText(stripped) };
+}

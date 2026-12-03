@@ -15,10 +15,18 @@ import {
 import {
   emergencyDisconnect,
   getCapabilities,
+  getDesktopAudioAudit,
   getDesktopStatus,
   getGamingStatus,
+  getGamingTelemetry,
   getHostStatus,
+  getNetworkPaths,
+  getSessionStatus,
+  getVirtualGamepadStatus,
+  markIncident,
+  recommendGamingProfile,
   restartGaming,
+  setSessionPermissions,
   shutdownHostManager,
   startGaming,
   startHostManager,
@@ -32,12 +40,21 @@ import { OverviewPage } from "./components/OverviewPage";
 import { AboutPage, SettingsPage } from "./components/SettingsAboutPage";
 import { StatusBadge } from "./components/StatusBadge";
 import type {
+  AdaptiveProfileRecommendation,
   BridgeError,
+  DesktopAudioAuditReport,
   DesktopStatusSnapshot,
+  FailoverDecision,
   GamingActionResult,
+  GamingQualityPreset,
+  GamingTelemetryReport,
   HostStatusSnapshot,
+  IncidentMarker,
   NavTab,
+  SessionPermissions,
+  SessionStatus,
   TrayActionNotification,
+  VirtualGamepadMatrix,
   WindowsCapabilityReport,
 } from "./types/host";
 import {
@@ -63,6 +80,14 @@ export const App: React.FC = () => {
   const [hostStatus, setHostStatus] = useState<HostStatusSnapshot | null>(null);
   const [capabilities, setCapabilities] = useState<WindowsCapabilityReport | null>(null);
   const [desktopStatus, setDesktopStatus] = useState<DesktopStatusSnapshot | null>(null);
+  const [sessionStatus, setSessionStatus] = useState<SessionStatus | null>(null);
+  const [gamingTelemetry, setGamingTelemetry] = useState<GamingTelemetryReport | null>(null);
+  const [networkPaths, setNetworkPaths] = useState<FailoverDecision | null>(null);
+  const [profileRec, setProfileRec] = useState<AdaptiveProfileRecommendation | null>(null);
+  const [selectedPreset, setSelectedPreset] = useState<GamingQualityPreset>("balanced");
+  const [lastIncident, setLastIncident] = useState<IncidentMarker | null>(null);
+  const [audioAudit, setAudioAudit] = useState<DesktopAudioAuditReport | null>(null);
+  const [gamepadMatrix, setGamepadMatrix] = useState<VirtualGamepadMatrix | null>(null);
   const [lastActionResult, setLastActionResult] = useState<GamingActionResult | null>(null);
   const [lastActionMessage, setLastActionMessage] = useState<string | null>(null);
   const [ipcError, setIpcError] = useState<BridgeError | null>(null);
@@ -74,28 +99,57 @@ export const App: React.FC = () => {
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
 
-  const refreshAll = useCallback(async (includeCapabilities: boolean) => {
-    try {
-      const status = await getHostStatus();
-      setHostStatus(status);
-      setIpcError(null);
-      setLastCheckedAt(new Date().toLocaleTimeString());
+  const refreshExtendedDiagnostics = useCallback(
+    async (includeHardwareAudits: boolean, preset: GamingQualityPreset) => {
+      const [sessRes, telRes, netRes] = await Promise.allSettled([
+        getSessionStatus(),
+        getGamingTelemetry(),
+        getNetworkPaths(),
+      ]);
+      if (sessRes.status === "fulfilled") setSessionStatus(sessRes.value);
+      if (telRes.status === "fulfilled") setGamingTelemetry(telRes.value);
+      if (netRes.status === "fulfilled") setNetworkPaths(netRes.value);
 
-      const desk = await getDesktopStatus();
-      setDesktopStatus(desk);
+      if (includeHardwareAudits) {
+        const [audioRes, padRes, profRes] = await Promise.allSettled([
+          getDesktopAudioAudit(),
+          getVirtualGamepadStatus(),
+          recommendGamingProfile(preset),
+        ]);
+        if (audioRes.status === "fulfilled") setAudioAudit(audioRes.value);
+        if (padRes.status === "fulfilled") setGamepadMatrix(padRes.value);
+        if (profRes.status === "fulfilled") setProfileRec(profRes.value);
+      }
+    },
+    []
+  );
 
-      if (includeCapabilities) {
-        const caps = await getCapabilities();
-        setCapabilities(caps);
+  const refreshAll = useCallback(
+    async (includeCapabilities: boolean) => {
+      try {
+        const status = await getHostStatus();
+        setHostStatus(status);
+        setIpcError(null);
+        setLastCheckedAt(new Date().toLocaleTimeString());
+
+        const desk = await getDesktopStatus();
+        setDesktopStatus(desk);
+
+        if (includeCapabilities) {
+          const caps = await getCapabilities();
+          setCapabilities(caps);
+        }
+        await refreshExtendedDiagnostics(includeCapabilities, selectedPreset);
+      } catch (err) {
+        const parsed = extractBridgeError(err);
+        setIpcError(parsed);
+        if (parsed.manager_not_running) {
+          setHostStatus(null);
+        }
       }
-    } catch (err) {
-      const parsed = extractBridgeError(err);
-      setIpcError(parsed);
-      if (parsed.manager_not_running) {
-        setHostStatus(null);
-      }
-    }
-  }, []);
+    },
+    [refreshExtendedDiagnostics, selectedPreset]
+  );
 
   useEffect(() => {
     void refreshAll(true);
@@ -254,11 +308,57 @@ export const App: React.FC = () => {
       setLastCheckedAt(new Date().toLocaleTimeString());
       const caps = await getCapabilities();
       setCapabilities(caps);
-      setLastActionMessage("Completed live health & capability refresh over Named Pipe IPC.");
+      await refreshExtendedDiagnostics(true, selectedPreset);
+      setLastActionMessage("Completed live health, telemetry & audit refresh over Named Pipe IPC.");
     } catch (err) {
       const parsed = extractBridgeError(err);
       setIpcError(parsed);
       setLastActionError(parsed);
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleSelectPreset = async (preset: GamingQualityPreset) => {
+    setSelectedPreset(preset);
+    setBusyAction("recommend_profile");
+    setLastActionError(null);
+    try {
+      const rec = await recommendGamingProfile(preset);
+      setProfileRec(rec);
+      setLastActionMessage(`Evaluated read-only adaptive profile preset '${preset}'.`);
+    } catch (err) {
+      setLastActionError(extractBridgeError(err));
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleMarkIncident = async (note: string): Promise<boolean> => {
+    setBusyAction("mark_incident");
+    setLastActionError(null);
+    try {
+      const marker = await markIncident(note);
+      setLastIncident(marker);
+      setLastActionMessage(`Incident marker pinned: ${marker.note}`);
+      return true;
+    } catch (err) {
+      setLastActionError(extractBridgeError(err));
+      return false;
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleUpdatePermissions = async (perms: SessionPermissions) => {
+    setBusyAction("set_permissions");
+    setLastActionError(null);
+    try {
+      const updated = await setSessionPermissions(perms);
+      setSessionStatus(updated);
+      setLastActionMessage("Updated session permissions policy via Host Manager IPC.");
+    } catch (err) {
+      setLastActionError(extractBridgeError(err));
     } finally {
       setBusyAction(null);
     }
@@ -378,6 +478,10 @@ export const App: React.FC = () => {
               gamingStatus={gamingStatus}
               hostStatus={hostStatus}
               capabilities={capabilities}
+              gamingTelemetry={gamingTelemetry}
+              profileRec={profileRec}
+              selectedPreset={selectedPreset}
+              lastIncident={lastIncident}
               lastActionResult={lastActionResult}
               lastError={lastActionError}
               busyAction={busyAction}
@@ -385,16 +489,28 @@ export const App: React.FC = () => {
               onStopGaming={() => void handleStopGaming()}
               onRestartGaming={() => void handleRestartGaming()}
               onCheckHealth={() => void handleCheckHealth()}
+              onSelectPreset={(preset) => void handleSelectPreset(preset)}
+              onMarkIncident={(note) => handleMarkIncident(note)}
             />
           )}
 
           {activeTab === "desktop" && (
-            <DesktopPage desktopStatus={desktopStatus} capabilities={capabilities} />
+            <DesktopPage
+              desktopStatus={desktopStatus}
+              capabilities={capabilities}
+              sessionStatus={sessionStatus}
+              audioAudit={audioAudit}
+              busy={busyAction !== null}
+              lastError={lastActionError}
+              onUpdatePermissions={(perms) => void handleUpdatePermissions(perms)}
+            />
           )}
 
           {activeTab === "hardware" && (
             <HardwarePage
               capabilities={capabilities}
+              audioAudit={audioAudit}
+              gamepadMatrix={gamepadMatrix}
               busy={busyAction !== null}
               onRefresh={() => void handleCheckHealth()}
             />
@@ -405,6 +521,9 @@ export const App: React.FC = () => {
               hostManagerStatus={hostManagerStatus}
               hostStatus={hostStatus}
               capabilities={capabilities}
+              networkPaths={networkPaths}
+              gamingTelemetry={gamingTelemetry}
+              lastIncident={lastIncident}
               lastError={lastActionError ?? ipcError}
               lastActionMessage={lastActionMessage}
               lastCheckedAt={lastCheckedAt}

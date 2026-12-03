@@ -1,10 +1,16 @@
 import React from "react";
-import { Cpu, HardDrive, Radio, Volume2 } from "lucide-react";
-import type { WindowsCapabilityReport } from "../types/host";
+import { Cpu, Gamepad2, HardDrive, Radio, Volume2 } from "lucide-react";
+import type {
+  DesktopAudioAuditReport,
+  VirtualGamepadMatrix,
+  WindowsCapabilityReport,
+} from "../types/host";
 import { StatusBadge } from "./StatusBadge";
 
 interface HardwarePageProps {
   capabilities: WindowsCapabilityReport | null;
+  audioAudit: DesktopAudioAuditReport | null;
+  gamepadMatrix: VirtualGamepadMatrix | null;
   onRefresh: () => void;
   busy: boolean;
 }
@@ -21,6 +27,8 @@ const LEGEND: Array<{ label: string; desc: string }> = [
 
 export const HardwarePage: React.FC<HardwarePageProps> = ({
   capabilities,
+  audioAudit,
+  gamepadMatrix,
   onRefresh,
   busy,
 }) => {
@@ -232,6 +240,81 @@ export const HardwarePage: React.FC<HardwarePageProps> = ({
               </table>
             </div>
           </section>
+
+          {gamepadMatrix && (
+            <section className="card">
+              <div className="card-header">
+                <h3>
+                  <Gamepad2 size={17} style={{ verticalAlign: "text-bottom", marginRight: 6 }} />
+                  Virtual Gamepad Backend Matrix
+                </h3>
+                <StatusBadge
+                  label={gamepadMatrix.production_backend_ready ? "SUPPORTED" : "DETECTED"}
+                />
+              </div>
+              <p className="small-help">{gamepadMatrix.active_policy_note}</p>
+              <div className="table-wrap">
+                <table className="data-table">
+                  <thead>
+                    <tr>
+                      <th>Backend</th>
+                      <th>Status</th>
+                      <th>XInput / DualSense</th>
+                      <th>Ownership / Install Boundary</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {gamepadMatrix.backends.map((b) => (
+                      <tr key={b.kind}>
+                        <td>{b.display_name}</td>
+                        <td>
+                          <StatusBadge label={b.capability_status} />
+                        </td>
+                        <td>
+                          {b.capabilities.xinput_emulation ? "XInput" : "—"} /{" "}
+                          {b.capabilities.dualsense_emulation ? "DualSense" : "No DualSense"}
+                        </td>
+                        <td>{b.ownership.install_boundary}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          )}
+
+          {audioAudit && (
+            <section className="card">
+              <div className="card-header">
+                <h3>Desktop Mode Audio Pipeline Audit (Read-Only)</h3>
+                <StatusBadge label={audioAudit.native_wasapi_status} />
+              </div>
+              <dl className="kv-list">
+                <div>
+                  <dt>Native WASAPI Loopback</dt>
+                  <dd>
+                    <code>{audioAudit.native_wasapi_status}</code> · VB-CABLE:{" "}
+                    {String(audioAudit.vb_cable_present)} · Physical Render:{" "}
+                    {String(audioAudit.physical_render_present)}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Browser Viewer Status</dt>
+                  <dd>
+                    <code>{audioAudit.browser_viewer_status}</code> (physical verified:{" "}
+                    {String(audioAudit.physical_audio_playback_verified)})
+                  </dd>
+                </div>
+              </dl>
+              {audioAudit.recommendations.length > 0 && (
+                <ul className="warning-list">
+                  {audioAudit.recommendations.map((rec, idx) => (
+                    <li key={idx}>{rec}</li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          )}
         </>
       )}
     </div>

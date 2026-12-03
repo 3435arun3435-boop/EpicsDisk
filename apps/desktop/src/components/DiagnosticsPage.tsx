@@ -2,7 +2,10 @@ import React from "react";
 import { RefreshCw, Terminal } from "lucide-react";
 import type {
   BridgeError,
+  FailoverDecision,
+  GamingTelemetryReport,
   HostStatusSnapshot,
+  IncidentMarker,
   UiHostManagerStatus,
   WindowsCapabilityReport,
 } from "../types/host";
@@ -13,6 +16,9 @@ interface DiagnosticsPageProps {
   hostManagerStatus: UiHostManagerStatus;
   hostStatus: HostStatusSnapshot | null;
   capabilities: WindowsCapabilityReport | null;
+  networkPaths: FailoverDecision | null;
+  gamingTelemetry: GamingTelemetryReport | null;
+  lastIncident: IncidentMarker | null;
   lastError: BridgeError | null;
   lastActionMessage: string | null;
   lastCheckedAt: string | null;
@@ -24,6 +30,9 @@ export const DiagnosticsPage: React.FC<DiagnosticsPageProps> = ({
   hostManagerStatus,
   hostStatus,
   capabilities,
+  networkPaths,
+  gamingTelemetry,
+  lastIncident,
   lastError,
   lastActionMessage,
   lastCheckedAt,
@@ -108,15 +117,73 @@ export const DiagnosticsPage: React.FC<DiagnosticsPageProps> = ({
 
       <div className="split-grid">
         <section className="card">
-          <h3>Network & Policy Warnings</h3>
-          {hostStatus?.warnings.length ? (
+          <h3>Network Failover Paths & Policy</h3>
+          {networkPaths ? (
+            <>
+              <dl className="kv-list" style={{ marginBottom: 12 }}>
+                <div>
+                  <dt>Connection State</dt>
+                  <dd>
+                    <StatusBadge label={networkPaths.state} /> · Recommended:{" "}
+                    <code>{networkPaths.recommended_endpoint ?? "None"}</code>
+                  </dd>
+                </div>
+                <div>
+                  <dt>Roaming / Moonlight Reconnect</dt>
+                  <dd>
+                    Transparent roaming:{" "}
+                    <code>{String(networkPaths.transparent_roaming_supported)}</code> · Reconnect
+                    required: <code>{String(networkPaths.moonlight_reconnect_required)}</code>
+                  </dd>
+                </div>
+              </dl>
+              {networkPaths.scored_paths.length > 0 && (
+                <div className="table-wrap">
+                  <table className="data-table">
+                    <thead>
+                      <tr>
+                        <th>Adapter</th>
+                        <th>Kind</th>
+                        <th>IP</th>
+                        <th>Score</th>
+                        <th>Reason</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {networkPaths.scored_paths.map((sp) => (
+                        <tr key={sp.candidate.id}>
+                          <td>{sp.candidate.adapter_name}</td>
+                          <td>{sp.candidate.kind}</td>
+                          <td>{sp.candidate.ip_address}</td>
+                          <td>{sp.score.toFixed(1)}</td>
+                          <td>{sp.reason}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+              {lastIncident && (
+                <p className="small-help" style={{ marginTop: 8 }}>
+                  Pinned incident: {lastIncident.note} (
+                  {new Date(lastIncident.timestamp_epoch_ms).toLocaleTimeString()})
+                </p>
+              )}
+              {gamingTelemetry?.sunshine_diagnostics && (
+                <p className="small-help">
+                  Sunshine timeouts: {gamingTelemetry.sunshine_diagnostics.nvenc_encode_timeout_count}{" "}
+                  · WSASend 10055: {gamingTelemetry.sunshine_diagnostics.wsasend_enobufs_count}
+                </p>
+              )}
+            </>
+          ) : hostStatus?.warnings.length ? (
             <ul className="warning-list">
               {hostStatus.warnings.map((w, idx) => (
                 <li key={idx}>{redactDisplayText(w)}</li>
               ))}
             </ul>
           ) : (
-            <p className="empty-state">No active network or engine warnings.</p>
+            <p className="empty-state">No active network path decision or warnings loaded yet.</p>
           )}
         </section>
 

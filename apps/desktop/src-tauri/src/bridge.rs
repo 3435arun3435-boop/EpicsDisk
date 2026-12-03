@@ -4,9 +4,11 @@
 
 use nexadesk_host_manager::ipc::send_ipc_command;
 use nexadesk_host_manager::{
-    redact_home_path, redact_sensitive_text, DesktopStatusSnapshot, ErrorCode, GamingActionResult,
-    HostError, HostStatusSnapshot, IpcCommand, IpcResponse, SessionStatus, WindowsCapabilityReport,
-    WINDOWS_PIPE_NAME,
+    redact_home_path, redact_sensitive_text, AdaptiveProfileRecommendation,
+    DesktopAudioAuditReport, DesktopStatusSnapshot, ErrorCode, FailoverDecision,
+    GamingActionResult, GamingQualityPreset, GamingTelemetryReport, HostError, HostStatusSnapshot,
+    IncidentMarker, IpcCommand, IpcResponse, SessionPermissions, SessionStatus,
+    VirtualGamepadMatrix, WindowsCapabilityReport, WINDOWS_PIPE_NAME,
 };
 use serde::{Deserialize, Serialize};
 use std::ffi::OsStr;
@@ -327,6 +329,80 @@ impl HostManagerBridge {
 
     pub fn shutdown_host_manager(&self) -> Result<ShutdownAck, BridgeError> {
         self.call_typed(IpcCommand::ShutdownManager)
+    }
+
+    pub fn get_gaming_telemetry(&self) -> Result<GamingTelemetryReport, BridgeError> {
+        self.call_typed(IpcCommand::GetGamingTelemetry)
+    }
+
+    pub fn mark_incident(&self, note: Option<String>) -> Result<IncidentMarker, BridgeError> {
+        let cleaned = match note {
+            Some(raw) => {
+                let sanitized: String = raw
+                    .chars()
+                    .filter(|c| !c.is_control() || *c == ' ')
+                    .collect();
+                let trimmed = sanitized.trim().to_string();
+                if trimmed.is_empty() {
+                    return Err(BridgeError::custom(
+                        "invalid_ipc_request",
+                        "Incident note cannot consist only of whitespace or control characters",
+                        false,
+                    ));
+                }
+                if trimmed.chars().count() > 280 {
+                    return Err(BridgeError::custom(
+                        "invalid_ipc_request",
+                        "Incident note must be 280 characters or fewer",
+                        false,
+                    ));
+                }
+                Some(trimmed)
+            }
+            None => None,
+        };
+        self.call_typed(IpcCommand::MarkIncident(cleaned))
+    }
+
+    pub fn get_network_paths(&self) -> Result<FailoverDecision, BridgeError> {
+        self.call_typed(IpcCommand::GetNetworkPaths)
+    }
+
+    pub fn recommend_gaming_profile(
+        &self,
+        preset: &str,
+    ) -> Result<AdaptiveProfileRecommendation, BridgeError> {
+        let parsed = match preset.trim().to_ascii_lowercase().as_str() {
+            "quality" => GamingQualityPreset::Quality,
+            "balanced" | "" => GamingQualityPreset::Balanced,
+            "smooth_gameplay" => GamingQualityPreset::SmoothGameplay,
+            "low_latency" => GamingQualityPreset::LowLatency,
+            other => {
+                return Err(BridgeError::custom(
+                    "invalid_ipc_request",
+                    format!(
+                        "Unsupported gaming quality preset '{other}'. Use quality, balanced, smooth_gameplay, or low_latency."
+                    ),
+                    false,
+                ));
+            }
+        };
+        self.call_typed(IpcCommand::RecommendGamingProfile(parsed))
+    }
+
+    pub fn get_desktop_audio_audit(&self) -> Result<DesktopAudioAuditReport, BridgeError> {
+        self.call_typed(IpcCommand::GetDesktopAudioAudit)
+    }
+
+    pub fn get_virtual_gamepad_status(&self) -> Result<VirtualGamepadMatrix, BridgeError> {
+        self.call_typed(IpcCommand::GetVirtualGamepadStatus)
+    }
+
+    pub fn set_session_permissions(
+        &self,
+        permissions: SessionPermissions,
+    ) -> Result<SessionStatus, BridgeError> {
+        self.call_typed(IpcCommand::SetSessionPermissions(permissions))
     }
 
     /// Detects an active Host Manager or spawns `nexadesk-host-manager.exe --serve`

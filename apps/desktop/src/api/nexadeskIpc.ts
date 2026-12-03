@@ -1,10 +1,18 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
+  AdaptiveProfileRecommendation,
+  DesktopAudioAuditReport,
   DesktopStatusSnapshot,
+  FailoverDecision,
   GamingActionResult,
+  GamingQualityPreset,
+  GamingTelemetryReport,
   HostStatusSnapshot,
+  IncidentMarker,
+  SessionPermissions,
   SessionStatus,
   ShutdownAck,
+  VirtualGamepadMatrix,
   WindowsCapabilityReport,
 } from "../types/host";
 
@@ -58,4 +66,38 @@ export function startHostManager(): Promise<HostStatusSnapshot> {
 
 export function shutdownHostManager(): Promise<ShutdownAck> {
   return invoke<ShutdownAck>("shutdown_host_manager");
+}
+
+export function getGamingTelemetry(): Promise<GamingTelemetryReport> {
+  return invoke<GamingTelemetryReport>("get_gaming_telemetry");
+}
+
+export function markIncident(note?: string): Promise<IncidentMarker> {
+  return invoke<IncidentMarker>("mark_incident", { note: note ?? null });
+}
+
+export function getNetworkPaths(): Promise<FailoverDecision> {
+  return invoke<FailoverDecision>("get_network_paths");
+}
+
+export function recommendGamingProfile(
+  preset: GamingQualityPreset
+): Promise<AdaptiveProfileRecommendation> {
+  return invoke<AdaptiveProfileRecommendation>("recommend_gaming_profile", {
+    preset,
+  });
+}
+
+export function getDesktopAudioAudit(): Promise<DesktopAudioAuditReport> {
+  return invoke<DesktopAudioAuditReport>("get_desktop_audio_audit");
+}
+
+export function getVirtualGamepadStatus(): Promise<VirtualGamepadMatrix> {
+  return invoke<VirtualGamepadMatrix>("get_virtual_gamepad_status");
+}
+
+export function setSessionPermissions(
+  permissions: SessionPermissions
+): Promise<SessionStatus> {
+  return invoke<SessionStatus>("set_session_permissions", { permissions });
 }
