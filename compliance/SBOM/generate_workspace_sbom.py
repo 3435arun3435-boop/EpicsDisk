@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import argparse
 import csv
 import json
 import pathlib
 import re
 import subprocess
+import sys
 from datetime import datetime, timezone
 
 
@@ -82,6 +84,14 @@ def collect_android_gradle_declared(gradle_file: pathlib.Path) -> list[dict]:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Generate or verify NexaDesk workspace SBOM.")
+    parser.add_argument(
+        "--check",
+        action="store_true",
+        help="Verify committed SBOM matches live workspace dependencies without modifying files.",
+    )
+    args = parser.parse_args()
+
     sbom_dir = pathlib.Path(__file__).resolve().parent
     compliance_dir = sbom_dir.parent
     repo_root = compliance_dir.parent
@@ -104,17 +114,40 @@ def main() -> None:
     license_counts: dict[str, int] = {}
     for r in unique_records:
         license_counts[r["license"]] = license_counts.get(r["license"], 0) + 1
+    sorted_licenses = dict(sorted(license_counts.items(), key=lambda kv: (-kv[1], kv[0])))
+
+    sbom_json_path = sbom_dir / "nexadesk-workspace-sbom.json"
+    if args.check:
+        if not sbom_json_path.exists():
+            print(f"SBOM_CHECK_FAIL: missing {sbom_json_path}", file=sys.stderr)
+            sys.exit(1)
+        committed = json.loads(sbom_json_path.read_text(encoding="utf-8"))
+        if (
+            committed.get("total_components") != len(unique_records)
+            or committed.get("license_summary") != sorted_licenses
+            or committed.get("components") != unique_records
+        ):
+            print(
+                f"SBOM_CHECK_FAIL: committed SBOM ({committed.get('total_components')} components) "
+                f"differs from live metadata ({len(unique_records)} components). Re-run generate_workspace_sbom.py.",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        if "UNSPECIFIED" in sorted_licenses:
+            print("SBOM_CHECK_FAIL: UNSPECIFIED dependency licenses detected.", file=sys.stderr)
+            sys.exit(1)
+        print(f"SBOM_CHECK_PASS: {len(unique_records)} components verified deterministically")
+        return
 
     sbom_payload = {
         "schema": "nexadesk-workspace-sbom-v1",
         "generated_utc": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "note": "Generated locally from cargo metadata --locked, npm package-lock.json, and app/build.gradle.kts. Does not change top-level license decision (still pending owner approval).",
         "total_components": len(unique_records),
-        "license_summary": dict(sorted(license_counts.items(), key=lambda kv: (-kv[1], kv[0]))),
+        "license_summary": sorted_licenses,
         "components": unique_records,
     }
 
-    sbom_json_path = sbom_dir / "nexadesk-workspace-sbom.json"
     sbom_json_path.write_text(json.dumps(sbom_payload, indent=2) + "\n", encoding="utf-8")
 
     csv_path = compliance_dir / "DEPENDENCY_LICENSES.csv"

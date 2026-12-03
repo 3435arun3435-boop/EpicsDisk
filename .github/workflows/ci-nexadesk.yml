@@ -2,7 +2,7 @@ name: NexaDesk Cross-Platform CI
 
 on:
   push:
-    branches: ["phase-4/**", "phase-5/**", "main"]
+    branches: ["phase-4/**", "phase-5/**", "phase-6/**", "phase-7/**", "main"]
   pull_request:
   workflow_dispatch:
 
@@ -20,12 +20,14 @@ jobs:
         with:
           components: rustfmt, clippy
       - run: cargo fmt --all -- --check
-      - run: cargo clippy -p nexadesk-client-core -p nexadesk-controller-core -p nexadesk-macos-client --all-targets -- -D warnings
-      - run: cargo test -p nexadesk-client-core -p nexadesk-controller-core -p nexadesk-macos-client
+      - run: cargo clippy -p nexadesk-client-core -p nexadesk-controller-core -p nexadesk-macos-client -p nexadesk-control-plane --all-targets -- -D warnings
+      - run: cargo test -p nexadesk-client-core -p nexadesk-controller-core -p nexadesk-macos-client -p nexadesk-control-plane
       - if: matrix.os == 'windows-latest'
         run: |
           cargo clippy --workspace --all-targets -- -D warnings
           cargo test --workspace
+          python compliance/SBOM/generate_workspace_sbom.py --check
+          powershell -NoProfile -ExecutionPolicy Bypass -File ".\scripts\windows\Check-NexaDesk-ReleaseHygiene.ps1"
       - if: matrix.os == 'macos-latest'
         run: |
           swiftc -typecheck platform/macos/NexaDeskMacBridge.swift

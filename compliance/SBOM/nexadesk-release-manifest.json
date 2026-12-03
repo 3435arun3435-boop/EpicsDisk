@@ -1,0 +1,43 @@
+﻿{
+    "schema":  "nexadesk-release-manifest-v1",
+    "production_ready":  false,
+    "release_channel":  "internal-pre-release-software-rc",
+    "versions":  {
+                     "rust_workspace":  "0.1.0",
+                     "control_plane":  "0.1.0",
+                     "desktop_ui":  "0.1.0",
+                     "macos_ui":  "0.4.0",
+                     "android_version_name":  "0.4.0-alpha",
+                     "android_version_code":  1
+                 },
+    "packaging_posture":  {
+                              "desktop_bundle_active":  false,
+                              "android_release_minify_enabled":  false,
+                              "root_license_status":  "PENDING_OWNER_DECISION",
+                              "update_rollback_contract":  {
+                                                               "vault_magic":  "NDV1",
+                                                               "control_plane_schema_version":  1,
+                                                               "unmanaged_process_protection":  true
+                                                           }
+                          },
+    "integrity_sha256":  {
+                             "workspace_sbom_json":  "666e648d1891f938c646ecd4be56b85255af20b5a5819a7e49a1ea259cb1aa4f",
+                             "dependency_licenses_csv":  "8f3ba1d34c0c768d68c0f4b9834c12fae1d1579b23114622a5715c6e2c6e61c2",
+                             "control_plane_migration_0001":  "883590a4445397c54d09a42287d09c9e04734a664fb17fd7e1835f9b9dd91492"
+                         },
+    "physical_gates_blocking_production":  [
+                                               "G-1",
+                                               "G-2",
+                                               "G-3",
+                                               "G-4",
+                                               "D-1",
+                                               "D-2",
+                                               "D-3",
+                                               "N-1",
+                                               "V-1",
+                                               "MOTO_G34_PHYSICAL_MAESTRO",
+                                               "PHYSICAL_CONTROLLERS",
+                                               "APPLE_HARDWARE_VALIDATION"
+                                           ]
+}
+
