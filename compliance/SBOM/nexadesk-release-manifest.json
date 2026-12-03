@@ -1,4 +1,4 @@
-﻿{
+{
     "schema":  "nexadesk-release-manifest-v1",
     "production_ready":  false,
     "release_channel":  "internal-pre-release-software-rc",
@@ -21,8 +21,8 @@
                                                            }
                           },
     "integrity_sha256":  {
-                             "workspace_sbom_json":  "666e648d1891f938c646ecd4be56b85255af20b5a5819a7e49a1ea259cb1aa4f",
-                             "dependency_licenses_csv":  "8f3ba1d34c0c768d68c0f4b9834c12fae1d1579b23114622a5715c6e2c6e61c2",
+                             "workspace_sbom_json":  "26e6c4a3dea421f71951cab289866724e069e0ab007d62b27b14e4107466975e",
+                             "dependency_licenses_csv":  "afaacf5e0eabdaa085745d3eb20e8080dc952bef11e974eafeb3850b8fc47be5",
                              "control_plane_migration_0001":  "883590a4445397c54d09a42287d09c9e04734a664fb17fd7e1835f9b9dd91492"
                          },
     "physical_gates_blocking_production":  [
@@ -40,4 +40,3 @@
                                                "APPLE_HARDWARE_VALIDATION"
                                            ]
 }
-

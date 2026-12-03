@@ -23,9 +23,13 @@ jobs:
       - run: cargo clippy -p nexadesk-client-core -p nexadesk-controller-core -p nexadesk-macos-client -p nexadesk-control-plane --all-targets -- -D warnings
       - run: cargo test -p nexadesk-client-core -p nexadesk-controller-core -p nexadesk-macos-client -p nexadesk-control-plane
       - if: matrix.os == 'windows-latest'
+        name: Run full Windows workspace Clippy & tests
         run: |
           cargo clippy --workspace --all-targets -- -D warnings
           cargo test --workspace
+      - if: matrix.os == 'windows-latest'
+        name: Verify SBOM reproducibility & Phase 7 release hygiene
+        run: |
           python compliance/SBOM/generate_workspace_sbom.py --check
           powershell -NoProfile -ExecutionPolicy Bypass -File ".\scripts\windows\Check-NexaDesk-ReleaseHygiene.ps1"
       - if: matrix.os == 'macos-latest'

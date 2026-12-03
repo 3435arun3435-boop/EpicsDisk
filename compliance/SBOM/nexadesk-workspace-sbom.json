@@ -1,6 +1,6 @@
 {
   "schema": "nexadesk-workspace-sbom-v1",
-  "generated_utc": "2026-12-03T22:02:07Z",
+  "generated_utc": "2026-12-03T22:17:25Z",
   "note": "Generated locally from cargo metadata --locked, npm package-lock.json, and app/build.gradle.kts. Does not change top-level license decision (still pending owner approval).",
   "total_components": 583,
   "license_summary": {

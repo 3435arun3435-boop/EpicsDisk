@@ -14,6 +14,20 @@ $ErrorActionPreference = 'Stop'
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 Push-Location $RepoRoot
 
+function Get-CanonicalLfSha256([string]$Path) {
+    $raw = [System.IO.File]::ReadAllText((Resolve-Path $Path), [System.Text.Encoding]::UTF8)
+    $normalized = $raw.Replace("`r`n", "`n")
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($normalized)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $hashBytes = $sha.ComputeHash($bytes)
+        return ([System.BitConverter]::ToString($hashBytes)).Replace('-', '').ToLowerInvariant()
+    }
+    finally {
+        $sha.Dispose()
+    }
+}
+
 try {
     $failures = [System.Collections.Generic.List[string]]::new()
 
@@ -84,7 +98,7 @@ try {
         }
     }
 
-    # 5. Verify Release Candidate manifest SHA-256 checksums if manifest exists
+    # 5. Verify Release Candidate manifest canonical LF SHA-256 checksums
     $manifestPath = Join-Path $RepoRoot 'compliance\SBOM\nexadesk-release-manifest.json'
     if (-not (Test-Path $manifestPath)) {
         $failures.Add("Missing compliance\SBOM\nexadesk-release-manifest.json")
@@ -93,9 +107,17 @@ try {
         if ($manifest.production_ready -ne $false) {
             $failures.Add("Release manifest cannot mark production_ready=true while physical/license gates remain open")
         }
-        $actualSbomHash = (Get-FileHash -Algorithm SHA256 $sbomPath).Hash.ToLowerInvariant()
+        $actualSbomHash = Get-CanonicalLfSha256 $sbomPath
         if ($manifest.integrity_sha256.workspace_sbom_json -ne $actualSbomHash) {
-            $failures.Add("Release manifest workspace_sbom_json SHA-256 mismatch")
+            $failures.Add("Release manifest workspace_sbom_json SHA-256 mismatch (expected $($manifest.integrity_sha256.workspace_sbom_json), got $actualSbomHash)")
+        }
+        $actualCsvHash = Get-CanonicalLfSha256 (Join-Path $RepoRoot 'compliance\DEPENDENCY_LICENSES.csv')
+        if ($manifest.integrity_sha256.dependency_licenses_csv -ne $actualCsvHash) {
+            $failures.Add("Release manifest dependency_licenses_csv SHA-256 mismatch")
+        }
+        $actualMigHash = Get-CanonicalLfSha256 (Join-Path $RepoRoot 'services\control-plane\migrations\0001_initial_control_plane.sql')
+        if ($manifest.integrity_sha256.control_plane_migration_0001 -ne $actualMigHash) {
+            $failures.Add("Release manifest control_plane_migration_0001 SHA-256 mismatch")
         }
     }
 

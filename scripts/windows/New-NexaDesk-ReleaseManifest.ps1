@@ -3,7 +3,7 @@
     Generates deterministic NexaDesk Phase 7 Release Candidate metadata manifest.
 .DESCRIPTION
     Captures exact workspace versions, packaging posture (`bundle.active: false`),
-    pending root LICENSE status, SBOM/migration SHA-256 digests, and update-channel
+    pending root LICENSE status, canonical LF SHA-256 digests, and update-channel
     compatibility rules without ever signing or publishing unapproved binaries.
 #>
 [CmdletBinding()]
@@ -12,6 +12,20 @@ param()
 $ErrorActionPreference = 'Stop'
 $RepoRoot = Resolve-Path (Join-Path $PSScriptRoot '..\..')
 Push-Location $RepoRoot
+
+function Get-CanonicalLfSha256([string]$Path) {
+    $raw = [System.IO.File]::ReadAllText((Resolve-Path $Path), [System.Text.Encoding]::UTF8)
+    $normalized = $raw.Replace("`r`n", "`n")
+    $bytes = [System.Text.Encoding]::UTF8.GetBytes($normalized)
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        $hashBytes = $sha.ComputeHash($bytes)
+        return ([System.BitConverter]::ToString($hashBytes)).Replace('-', '').ToLowerInvariant()
+    }
+    finally {
+        $sha.Dispose()
+    }
+}
 
 try {
     $desktopPkg = Get-Content -Raw 'apps\desktop\package.json' | ConvertFrom-Json
@@ -24,9 +38,9 @@ try {
     $androidVerName = if ($gradleRaw -match 'versionName\s*=\s*"([^"]+)"') { $Matches[1] } else { 'unknown' }
     $androidVerCode = if ($gradleRaw -match 'versionCode\s*=\s*(\d+)') { [int]$Matches[1] } else { 0 }
 
-    $sbomJsonHash = (Get-FileHash -Algorithm SHA256 'compliance\SBOM\nexadesk-workspace-sbom.json').Hash.ToLowerInvariant()
-    $sbomCsvHash = (Get-FileHash -Algorithm SHA256 'compliance\DEPENDENCY_LICENSES.csv').Hash.ToLowerInvariant()
-    $migrationHash = (Get-FileHash -Algorithm SHA256 'services\control-plane\migrations\0001_initial_control_plane.sql').Hash.ToLowerInvariant()
+    $sbomJsonHash = Get-CanonicalLfSha256 'compliance\SBOM\nexadesk-workspace-sbom.json'
+    $sbomCsvHash = Get-CanonicalLfSha256 'compliance\DEPENDENCY_LICENSES.csv'
+    $migrationHash = Get-CanonicalLfSha256 'services\control-plane\migrations\0001_initial_control_plane.sql'
 
     $manifest = [ordered]@{
         schema = 'nexadesk-release-manifest-v1'
@@ -66,7 +80,8 @@ try {
     }
 
     $outPath = Join-Path $RepoRoot 'compliance\SBOM\nexadesk-release-manifest.json'
-    ($manifest | ConvertTo-Json -Depth 6) + "`n" | Set-Content -Path $outPath -Encoding utf8
+    $jsonOut = ($manifest | ConvertTo-Json -Depth 6).Replace("`r`n", "`n") + "`n"
+    [System.IO.File]::WriteAllText($outPath, $jsonOut, [System.Text.UTF8Encoding]::new($false))
     Write-Output "RELEASE_MANIFEST_WRITTEN path=$outPath sbom_sha256=$sbomJsonHash"
 }
 finally {

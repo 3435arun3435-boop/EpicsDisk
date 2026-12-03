@@ -148,13 +148,14 @@ def main() -> None:
         "components": unique_records,
     }
 
-    sbom_json_path.write_text(json.dumps(sbom_payload, indent=2) + "\n", encoding="utf-8")
+    sbom_json_path.write_text(json.dumps(sbom_payload, indent=2) + "\n", encoding="utf-8", newline="\n")
 
     csv_path = compliance_dir / "DEPENDENCY_LICENSES.csv"
     with csv_path.open("w", newline="", encoding="utf-8") as f:
         writer = csv.DictWriter(
             f,
             fieldnames=["ecosystem", "name", "version", "license", "repository", "source"],
+            lineterminator="\n",
         )
         writer.writeheader()
         writer.writerows(unique_records)
