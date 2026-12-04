@@ -15,7 +15,10 @@ param(
     [int]$IntervalSeconds = 1,
     [string]$ClientIp = '',
     [string]$GameProcess = '',
+    [string[]]$GameCandidates = @(),
     [string]$SunshineLogPath = '',
+    [string]$StateDirOverride = '',
+    [switch]$SkipHardwareProbes,
     [switch]$AsBackground
 )
 
@@ -24,7 +27,14 @@ $ErrorActionPreference = 'Stop'
 
 . (Join-Path $PSScriptRoot 'NexaDesk-Gaming-Common.ps1')
 
-$stateDir = Get-NexaDeskStateDir
+[void](Test-NexaDeskSoakConfig -DurationMinutes $DurationMinutes -DurationSeconds $DurationSeconds -IntervalSeconds $IntervalSeconds -ClientIp $ClientIp)
+
+$stateDir = if ($StateDirOverride) {
+    if (-not (Test-Path $StateDirOverride)) { New-Item -ItemType Directory -Path $StateDirOverride -Force | Out-Null }
+    $StateDirOverride
+} else {
+    Get-NexaDeskStateDir
+}
 $soakStateFile = Join-Path $stateDir 'soak-test-state.json'
 
 if ($AsBackground) {
@@ -89,15 +99,22 @@ public static class NexaDeskNativePerf {
     }
 
     public static void ReadMemoryMb(out int totalMb, out int usedMb) {
+        int avail = 0;
+        ReadMemoryMb(out totalMb, out usedMb, out avail);
+    }
+
+    public static void ReadMemoryMb(out int totalMb, out int usedMb, out int availMb) {
         MEMORYSTATUSEX st = new MEMORYSTATUSEX();
         st.dwLength = (uint)Marshal.SizeOf(typeof(MEMORYSTATUSEX));
         if (GlobalMemoryStatusEx(ref st)) {
             totalMb = (int)(st.ullTotalPhys / (1024UL * 1024UL));
             ulong used = st.ullTotalPhys - st.ullAvailPhys;
             usedMb = (int)(used / (1024UL * 1024UL));
+            availMb = (int)(st.ullAvailPhys / (1024UL * 1024UL));
         } else {
             totalMb = 0;
             usedMb = 0;
+            availMb = 0;
         }
     }
 }
@@ -123,7 +140,7 @@ if (-not $SunshineLogPath) {
 
 # Discover LAN client IP only from explicit parameter or connected ADB device (NEVER hang on detached USB, NEVER fabricate 127.0.0.1!)
 $clientIpSource = if ($ClientIp) { 'explicit' } else { 'none' }
-if (-not $ClientIp) {
+if (-not $ClientIp -and -not $SkipHardwareProbes) {
     try {
         $adbProbe = Get-NexaDeskAdbClientIp
         if ($adbProbe.ClientIp) {
@@ -132,6 +149,8 @@ if (-not $ClientIp) {
         }
     } catch { }
 }
+$adbConnected = ($clientIpSource -match '^adb-')
+$clientTelemetry = New-NexaDeskClientTelemetryState -AdbConnected $adbConnected -Reason $(if ($adbConnected) { 'MOONLIGHT_OVERLAY_NOT_ATTACHED' } else { 'ADB_NOT_CONNECTED' })
 
 $runStamp = (Get-Date).ToString('yyyyMMdd-HHmmss')
 $reportDir = Join-Path (Join-Path $stateDir 'soak-reports') $runStamp
@@ -161,12 +180,25 @@ Write-Host "Report Directory : $reportDir"
 Write-Host ("Target Duration  : {0} minute(s) ({1}s override) | Interval: {2}s" -f $DurationMinutes, $DurationSeconds, $IntervalSeconds)
 Write-Host ("Client IP Probe  : {0} ({1})" -f $(if ($ClientIp) { $ClientIp } else { 'NOT_SUPPLIED' }), $clientIpSource)
 Write-Host ("Sunshine Log     : {0}" -f $(if ($SunshineLogPath) { $SunshineLogPath } else { 'Not found' }))
-Write-Host ("Target Game      : {0}" -f $(if ($GameProcess) { $GameProcess } else { 'Auto-scan non-host session' }))
+Write-Host ("Target Game      : {0}" -f $(if ($GameProcess) { $GameProcess } else { 'Auto-detect configured/game paths' }))
 Write-Host ''
 Write-Host 'Play your game naturally on Android Moonlight. Tap Mark-NexaDesk-Incident.ps1 whenever you feel a stutter.'
 
-'timestamp_utc,elapsed_s,cpu_pct,ram_used_mb,ram_total_mb,gpu_temp_c,gpu_util_pct,nvenc_util_pct,vram_used_mb,vram_total_mb,vram_pressure_pct,gpu_clock_mhz,gpu_power_w,sunshine_pid,sunshine_udp_active,game_alive,game_rendered_fps,stream_target_fps,wifi_band,wifi_link_mbps,wifi_signal_pct,client_rtt_ms,vb_cable_ok,controller_present_count,sample_gap_ms,loop_overhead_ms,nvenc_timeouts_delta,wsasend_enobufs_delta,active_sessions,hdr_4125_delta' |
-    Set-Content -Path $csvPath -Encoding UTF8
+$csvHeaders = @(
+    'timestamp_utc', 'elapsed_s', 'cpu_pct', 'ram_used_mb', 'ram_total_mb', 'gpu_temp_c',
+    'gpu_util_pct', 'nvenc_util_pct', 'vram_used_mb', 'vram_total_mb', 'vram_pressure_pct',
+    'gpu_clock_mhz', 'gpu_power_w', 'sunshine_pid', 'sunshine_udp_active', 'game_alive',
+    'game_rendered_fps', 'stream_target_fps', 'wifi_band', 'wifi_link_mbps', 'wifi_signal_pct',
+    'client_rtt_ms', 'vb_cable_ok', 'controller_present_count', 'sample_gap_ms',
+    'loop_overhead_ms', 'nvenc_timeouts_delta', 'wsasend_enobufs_delta', 'active_sessions',
+    'hdr_4125_delta', 'sample_seq', 'scheduled_elapsed_s', 'scheduling_delay_ms',
+    'missed_intervals_delta', 'ram_available_mb', 'memory_compression_mb', 'game_process_name',
+    'game_pid', 'game_memory_mb', 'sunshine_memory_mb', 'encoder_restarts_delta',
+    'client_disconnects_delta', 'ping_timed_out', 'controller_connected_count',
+    'adapter_name', 'connection_type', 'wifi_ssid', 'wifi_protocol', 'ethernet_status',
+    'client_telemetry_status'
+)
+$csvWriter = New-NexaDeskSafeCsvWriter -Path $csvPath -Headers $csvHeaders
 
 $samples = New-Object System.Collections.Generic.List[object]
 $stutterTracker = New-NexaDeskStutterTracker -CooldownSeconds 30
@@ -176,12 +208,22 @@ $loopOverheads = New-Object System.Collections.Generic.List[double]
 $pingFailCount = 0
 $pingTotalCount = 0
 $consecutivePingFails = 0
+$maxConsecutivePingFails = 0
 $collectionGapCount = 0
 $maxSampleGapMs = 0.0
 $totalNvencTimeouts = 0
+$totalEncoderRestarts = 0
+$totalClientDisconnects = 0
 $totalWsaEnobufs = 0
 $maxObservedSessions = 0
 $totalHdr4125 = 0
+$effectiveCandidates = if ($GameCandidates.Count -gt 0) { $GameCandidates } else { $script:NexaDeskDefaultGameCandidates }
+$gameLifecycle = [pscustomobject]@{
+    IsAlive     = $false
+    LastPid     = $null
+    LastName    = ''
+    Transitions = (New-Object System.Collections.Generic.List[object])
+}
 
 [long]$prevIdle = 0; [long]$prevKernel = 0; [long]$prevUser = 0
 try { [NexaDeskNativePerf]::ReadTimes([ref]$prevIdle, [ref]$prevKernel, [ref]$prevUser) } catch { }
@@ -191,47 +233,70 @@ if ($SunshineLogPath -and (Test-Path $SunshineLogPath -PathType Leaf)) {
     try { $sunLogOffset = (Get-Item $SunshineLogPath).Length } catch { }
 }
 $lastHdrCheck = Get-Date
-$tick = 0
 $vbCableOk = $false
-$ctrlCount = 0
-$sunExeInfo = Find-NexaDeskSunshine
+$ctrlPresentCount = 0
+$ctrlConnectedCount = 0
+$latestControllers = @()
+$latestEthernetStatus = 'NotChecked'
+$latestConnectionType = 'Unknown'
+$latestAdapterName = ''
+$latestWifiSsid = ''
+$latestWifiProto = ''
+$latestLanStatus = $null
+$latestMemCompMb = 0.0
+
+$sunExeInfo = if ($SkipHardwareProbes) { [pscustomobject]@{ Found = $false; Path = $null; Directory = $null } } else { Find-NexaDeskSunshine }
 $startTime = Get-Date
+$scheduler = New-NexaDeskSampleScheduler -IntervalSeconds $IntervalSeconds -AnchorUtc ($startTime.ToUniversalTime())
 $prevSampleAt = $null
-$nextTickAt = $startTime.AddSeconds($IntervalSeconds)
 $deadline = if ($DurationSeconds -gt 0) { $startTime.AddSeconds($DurationSeconds) } else { $startTime.AddMinutes($DurationMinutes) }
 
-# Run slow WMI (Get-PnpDevice) and EventLog (Get-WinEvent) checks asynchronously outside the 1s sample loop
+# Run slow WMI (Get-PnpDevice), controller enumeration, EventLog 4125, and adapter discovery asynchronously (~12s cadence)
+$commonScriptPath = Join-Path $PSScriptRoot 'NexaDesk-Gaming-Common.ps1'
 $slowProbeScript = {
-    param([datetime]$SinceTime)
+    param([datetime]$SinceTime, [string]$CommonPath)
+    . $CommonPath
     $probeStartedAt = Get-Date
     $vb = $false
-    $ctrl = 0
+    $ctrl = [pscustomobject]@{ PresentCount = 0; ConnectedCount = 0; Controllers = @() }
     $hdr = 0
+    $lan = $null
     try {
         $vb = [bool](Get-PnpDevice -Class MEDIA -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'OK' -and $_.FriendlyName -match 'VB-Audio|Virtual Cable' })
     } catch { }
     try {
-        $ctrl = @(Get-PnpDevice -Class HIDClass,System,Xbox360Peripherals -ErrorAction SilentlyContinue | Where-Object { $_.Status -eq 'OK' -and $_.FriendlyName -match 'Xbox 360 Controller|XINPUT' }).Count
+        $ctrl = Get-NexaDeskControllers
     } catch { }
     try {
         $hdr = @(Get-WinEvent -FilterHashtable @{LogName='System'; ProviderName='Display'; Id=4125; StartTime=$SinceTime} -ErrorAction SilentlyContinue).Count
     } catch { }
+    try {
+        $lan = Get-NexaDeskLanStatus
+    } catch { }
     return [pscustomobject]@{
         VbCableOk      = $vb
-        CtrlCount      = $ctrl
+        Controllers    = $ctrl
         Hdr4125Delta   = $hdr
+        LanStatus      = $lan
         ProbeStartedAt = $probeStartedAt
     }
 }
-$slowRunspace = [runspacefactory]::CreateRunspace()
-$slowRunspace.Open()
-$slowPs = [powershell]::Create()
-$slowPs.Runspace = $slowRunspace
+$slowRunspace = $null
+$slowPs = $null
 $slowHandle = $null
 $lastSlowStartAt = [datetime]::MinValue
+if (-not $SkipHardwareProbes) {
+    $slowRunspace = [runspacefactory]::CreateRunspace()
+    $slowRunspace.Open()
+    $slowPs = [powershell]::Create()
+    $slowPs.Runspace = $slowRunspace
+}
+
+$targetDurationSec = if ($DurationSeconds -gt 0) { [double]$DurationSeconds } else { [double]$DurationMinutes * 60.0 }
+$targetDurationMs = $targetDurationSec * 1000.0
 
 try {
-    while ((Get-Date) -lt $deadline) {
+    while ((Get-NexaDeskSchedulerNowMs -Scheduler $scheduler) -lt $targetDurationMs) {
         if (Test-Path $stopFlagFile) {
             Write-Host 'Stop signal received; finalizing soak report...'
             break
@@ -239,8 +304,9 @@ try {
 
         $loopSw = [System.Diagnostics.Stopwatch]::StartNew()
         $now = Get-Date
+        $tickMeta = Step-NexaDeskSampleScheduler -Scheduler $scheduler
         $nowUtc = $now.ToUniversalTime().ToString('o')
-        $elapsed = [math]::Round(($now - $startTime).TotalSeconds, 1)
+        $elapsed = $tickMeta.ActualElapsedSec
 
         $gapMs = 0.0
         if ($null -ne $prevSampleAt) {
@@ -255,10 +321,17 @@ try {
         }
         $prevSampleAt = $now
 
-        # 1. Fast zero-blocking CPU + RAM
-        $cpuPct = $null; $ramTotalMb = 0; $ramUsedMb = 0
+        # 1. Fast zero-blocking CPU + RAM (with available MB)
+        $cpuPct = $null; $ramTotalMb = 0; $ramUsedMb = 0; $ramAvailMb = 0
         try {
-            [NexaDeskNativePerf]::ReadMemoryMb([ref]$ramTotalMb, [ref]$ramUsedMb)
+            [NexaDeskNativePerf]::ReadMemoryMb([ref]$ramTotalMb, [ref]$ramUsedMb, [ref]$ramAvailMb)
+        } catch {
+            try {
+                [NexaDeskNativePerf]::ReadMemoryMb([ref]$ramTotalMb, [ref]$ramUsedMb)
+                $ramAvailMb = [math]::Max(0, $ramTotalMb - $ramUsedMb)
+            } catch { }
+        }
+        try {
             [long]$curIdle = 0; [long]$curKernel = 0; [long]$curUser = 0
             [NexaDeskNativePerf]::ReadTimes([ref]$curIdle, [ref]$curKernel, [ref]$curUser)
             $dIdle = $curIdle - $prevIdle
@@ -273,44 +346,81 @@ try {
 
         # 2. Fast GPU + NVENC + VRAM + Thermals (~50 ms)
         $gpuTemp = $null; $gpuUtil = $null; $nvencUtil = $null; $vramUsed = $null; $vramTotal = $null; $vramPct = $null; $gpuClock = $null; $gpuPower = $null
-        try {
-            $nvOut = & nvidia-smi --query-gpu=temperature.gpu,utilization.gpu,utilization.encoder,memory.used,memory.total,clocks.gr,power.draw --format=csv,noheader,nounits 2>$null
-            if ($nvOut) {
-                $p = ($nvOut | Select-Object -First 1).Split(',') | ForEach-Object { $_.Trim() }
-                if ($p.Count -ge 7) {
-                    $gpuTemp = [double]$p[0]
-                    $gpuUtil = [int]$p[1]
-                    $nvencUtil = [int]$p[2]
-                    $vramUsed = [int]$p[3]
-                    $vramTotal = [int]$p[4]
-                    if ($vramTotal -gt 0) { $vramPct = [math]::Round(($vramUsed / $vramTotal) * 100.0, 1) }
-                    $gpuClock = [int]$p[5]
-                    $gpuPower = [double]$p[6]
+        if (-not $SkipHardwareProbes) {
+            try {
+                $nvOut = & nvidia-smi --query-gpu=temperature.gpu,utilization.gpu,utilization.encoder,memory.used,memory.total,clocks.gr,power.draw --format=csv,noheader,nounits 2>$null
+                if ($nvOut) {
+                    $p = ($nvOut | Select-Object -First 1).Split(',') | ForEach-Object { $_.Trim() }
+                    if ($p.Count -ge 7) {
+                        $gpuTemp = [double]$p[0]
+                        $gpuUtil = [int]$p[1]
+                        $nvencUtil = [int]$p[2]
+                        $vramUsed = [int]$p[3]
+                        $vramTotal = [int]$p[4]
+                        if ($vramTotal -gt 0) { $vramPct = [math]::Round(($vramUsed / $vramTotal) * 100.0, 1) }
+                        $gpuClock = [int]$p[5]
+                        $gpuPower = [double]$p[6]
+                    }
                 }
-            }
-        } catch { }
+            } catch { }
+        }
 
-        # 3. Sunshine process + UDP sockets
-        $sunProc = Get-Process -Name 'sunshine' -ErrorAction SilentlyContinue | Select-Object -First 1
-        $sunPid = if ($sunProc) { [int]$sunProc.Id } else { $null }
-        $sunUdpActive = $false
-        if ($sunPid) {
+        # 3 & 5. Single fast process snapshot for Sunshine, Memory Compression, and configurable/auto game process
+        $sunPid = $null; $sunMemMb = $null; $sunUdpActive = $false
+        $allProcs = @()
+        if (-not $SkipHardwareProbes) {
+            try {
+                $allProcs = @(Get-Process -ErrorAction SilentlyContinue)
+            } catch { }
+        }
+        $sunProc = $allProcs | Where-Object { $_.ProcessName -eq 'sunshine' } | Select-Object -First 1
+        if ($sunProc) {
+            $sunPid = [int]$sunProc.Id
+            $sunMemMb = [math]::Round(([double]$sunProc.WorkingSet64 / 1MB), 1)
             try {
                 $udpEps = [System.Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveUdpListeners()
                 $sunUdpActive = [bool]($udpEps | Where-Object { $_.Port -in 47998, 47999, 48000 })
             } catch { }
         }
+        $memCompProc = $allProcs | Where-Object { $_.ProcessName -eq 'Memory Compression' } | Select-Object -First 1
+        if ($memCompProc) {
+            $latestMemCompMb = [math]::Round(([double]$memCompProc.WorkingSet64 / 1MB), 1)
+        }
 
-        # 4. Non-blocking background poll of slow WMI PnP + Event 4125 checks (~12s cadence on single reused Runspace)
+        $gameStatus = if ($SkipHardwareProbes) {
+            [pscustomobject]@{ GameAlive = $false; ProcessName = ''; ProcessId = $null; MemoryMb = $null; ExecutablePath = ''; DetectionMode = 'None' }
+        } else {
+            Resolve-NexaDeskGameProcessStatus -Processes $allProcs -ExplicitGameProcess $GameProcess -Candidates $effectiveCandidates
+        }
+        $gameAlive = [bool]$gameStatus.GameAlive
+        [void](Update-NexaDeskGameLifecycle -State $gameLifecycle -GameStatus $gameStatus -Timestamp $now)
+
+        # 4. Non-blocking background poll of slow WMI PnP + Event 4125 + LAN comparison checks (~12s cadence)
         $hdr4125Delta = 0
         if ($null -ne $slowHandle -and $slowHandle.IsCompleted) {
             try {
                 $probeOut = $slowPs.EndInvoke($slowHandle) | Select-Object -Last 1
                 if ($probeOut) {
                     $vbCableOk = [bool]$probeOut.VbCableOk
-                    $ctrlCount = [int]$probeOut.CtrlCount
+                    if ($probeOut.Controllers) {
+                        $ctrlPresentCount = [int]$probeOut.Controllers.PresentCount
+                        $ctrlConnectedCount = [int]$probeOut.Controllers.ConnectedCount
+                        $latestControllers = @($probeOut.Controllers.Controllers)
+                    }
                     $hdr4125Delta = [int]$probeOut.Hdr4125Delta
                     $totalHdr4125 += $hdr4125Delta
+                    if ($probeOut.LanStatus) {
+                        $latestLanStatus = $probeOut.LanStatus
+                        $latestEthernetStatus = if ($latestLanStatus.EthernetUp) { 'Up' } elseif ($latestLanStatus.HasEthernetAdapter) { 'Disconnected' } else { 'NotPresent' }
+                        if ($latestLanStatus.Primary) {
+                            $latestAdapterName = [string]$latestLanStatus.Primary.Description
+                            $latestConnectionType = if ($latestLanStatus.Primary.IsWifi) { 'Wi-Fi' } elseif ($latestLanStatus.Primary.IsUsbRndis) { 'USB-RNDIS' } else { 'Ethernet' }
+                        }
+                        if ($latestLanStatus.WifiDetails) {
+                            $latestWifiSsid = [string]$latestLanStatus.WifiDetails.SSID
+                            $latestWifiProto = [string]$latestLanStatus.WifiDetails.RadioType
+                        }
+                    }
                     $lastHdrCheck = $probeOut.ProbeStartedAt
                 }
             } catch { }
@@ -318,38 +428,40 @@ try {
                 $slowHandle = $null
             }
         }
-        if ($null -eq $slowHandle -and ($now - $lastSlowStartAt).TotalSeconds -ge 12) {
+        if (-not $SkipHardwareProbes -and $null -eq $slowHandle -and ($now - $lastSlowStartAt).TotalSeconds -ge 12) {
             try {
                 $lastSlowStartAt = $now
                 $slowPs.Commands.Clear()
-                [void]$slowPs.AddScript($slowProbeScript).AddArgument($lastHdrCheck)
+                [void]$slowPs.AddScript($slowProbeScript).AddArgument($lastHdrCheck).AddArgument($commonScriptPath)
                 $slowHandle = $slowPs.BeginInvoke()
             } catch {
                 $slowHandle = $null
             }
         }
 
-        # 5. Game process check (explicit only; never fabricates FPS)
-        $gameAlive = $false
-        if ($GameProcess) {
-            $gameAlive = [bool](Get-Process -Name ($GameProcess -replace '\.exe$', '') -ErrorAction SilentlyContinue)
-        }
-
         # 6. Wi-Fi PHY stats (~54 ms) + real client Ping RTT (only when valid non-loopback IP exists)
         $wifiBand = ''; $wifiMbps = ''; $wifiSig = ''
-        try {
-            $wlanOut = netsh wlan show interfaces 2>$null
-            if ($wlanOut) {
-                $mBand = ($wlanOut | Select-String '^\s*Band\s*:\s*(.+)$' | Select-Object -First 1)
-                $mRx = ($wlanOut | Select-String '^\s*Receive rate \(Mbps\)\s*:\s*(.+)$' | Select-Object -First 1)
-                $mSig = ($wlanOut | Select-String '^\s*Signal\s*:\s*(.+)$' | Select-Object -First 1)
-                if ($mBand) { $wifiBand = $mBand.Matches.Groups[1].Value.Trim() }
-                if ($mRx) { $wifiMbps = $mRx.Matches.Groups[1].Value.Trim() }
-                if ($mSig) { $wifiSig = ($mSig.Matches.Groups[1].Value.Trim() -replace '%', '') }
-            }
-        } catch { }
+        if (-not $SkipHardwareProbes) {
+            try {
+                $wlanOut = netsh wlan show interfaces 2>$null
+                if ($wlanOut) {
+                    $mBand = ($wlanOut | Select-String '^\s*Band\s*:\s*(.+)$' | Select-Object -First 1)
+                    $mRx = ($wlanOut | Select-String '^\s*Receive rate \(Mbps\)\s*:\s*(.+)$' | Select-Object -First 1)
+                    $mSig = ($wlanOut | Select-String '^\s*Signal\s*:\s*(.+)$' | Select-Object -First 1)
+                    $mSsid = ($wlanOut | Select-String '^\s*SSID\s*:\s*(.+)$' | Select-Object -First 1)
+                    $mProto = ($wlanOut | Select-String '^\s*Radio type\s*:\s*(.+)$' | Select-Object -First 1)
+                    if ($mBand) { $wifiBand = $mBand.Matches.Groups[1].Value.Trim() }
+                    if ($mRx) { $wifiMbps = $mRx.Matches.Groups[1].Value.Trim() }
+                    if ($mSig) { $wifiSig = ($mSig.Matches.Groups[1].Value.Trim() -replace '%', '') }
+                    if ($mSsid) { $latestWifiSsid = $mSsid.Matches.Groups[1].Value.Trim() }
+                    if ($mProto) { $latestWifiProto = $mProto.Matches.Groups[1].Value.Trim() }
+                }
+            } catch { }
+        }
+        if (-not $wifiBand -and -not $SkipHardwareProbes) { $wifiBand = 'UNAVAILABLE' }
 
         $clientRtt = $null
+        $pingTimedOut = $false
         if ($ClientIp -and $ClientIp -ne '127.0.0.1') {
             $pingTotalCount++
             $ping = $null
@@ -361,19 +473,25 @@ try {
                     $rtts.Add($clientRtt)
                     $consecutivePingFails = 0
                 } else {
+                    $pingTimedOut = $true
                     $pingFailCount++
                     $consecutivePingFails++
                 }
             } catch {
+                $pingTimedOut = $true
                 $pingFailCount++
                 $consecutivePingFails++
             } finally {
                 if ($ping) { $ping.Dispose() }
             }
+            if ($consecutivePingFails -gt $maxConsecutivePingFails) {
+                $maxConsecutivePingFails = $consecutivePingFails
+            }
         }
 
-        # 7. Read-only tail of Sunshine log anomalies (Event 4125 checked asynchronously in step 4)
-        $nvTimeoutDelta = 0; $wsa10055Delta = 0; $activeSess = if ($sunUdpActive) { 1 } else { 0 }
+        # 7. Read-only tail of Sunshine log anomalies + encoder restarts + client disconnects
+        $nvTimeoutDelta = 0; $wsa10055Delta = 0; $encoderRestartsDelta = 0; $disconnectsDelta = 0
+        $activeSess = if ($sunUdpActive) { 1 } else { 0 }
         if ($sunUdpActive -and $maxObservedSessions -lt 1) { $maxObservedSessions = 1 }
         if ($SunshineLogPath -and (Test-Path $SunshineLogPath -PathType Leaf)) {
             $fs = $null; $sr = $null
@@ -386,8 +504,11 @@ try {
                     $sr = New-Object System.IO.StreamReader($fs)
                     $chunk = $sr.ReadToEnd()
                     $sunLogOffset = $len
+                    $sawTimeoutInChunk = $false
                     foreach ($l in ($chunk -split "`r?`n")) {
-                        if ($l -match 'NvEnc: frame .* encode wait timeout') { $nvTimeoutDelta++ }
+                        if ($l -match 'NvEnc: frame .* encode wait timeout') { $nvTimeoutDelta++; $sawTimeoutInChunk = $true }
+                        if ($l -match 'Starting async encoder teardown' -or ($sawTimeoutInChunk -and $l -match 'Info: Creating encoder')) { $encoderRestartsDelta++ }
+                        if ($l -match 'CLIENT DISCONNECTED') { $disconnectsDelta++ }
                         if ($l -match 'WSASendMsg\(\) failed: 10055') { $wsa10055Delta++ }
                         if ($l -match '\[active sessions:\s*(\d+)\]') {
                             $cnt = [int]$Matches[1]
@@ -396,6 +517,8 @@ try {
                         }
                     }
                     $totalNvencTimeouts += $nvTimeoutDelta
+                    $totalEncoderRestarts += $encoderRestartsDelta
+                    $totalClientDisconnects += $disconnectsDelta
                     $totalWsaEnobufs += $wsa10055Delta
                 }
             } catch { }
@@ -408,9 +531,9 @@ try {
         # 8. Event classification (acute spikes recorded immediately; sustained thresholds deduplicated via 30s cooldown)
         if ($nvTimeoutDelta -gt 0) {
             $nvRec = if ($activeSess -le 1) {
-                'Single-client NvEnc timeout (often at game launch / Auto HDR DXGI transition): disable Windows Auto HDR and lower game VRAM below 85%.'
+                'Single-client NvEnc timeout (evaluate single-pass NVENC preset and per-game Auto HDR A/B check; requires owner approval).'
             } else {
-                'Limit stream to 1 active client on GTX 1650 and disable Windows Auto HDR if Event 4125 coincides.'
+                'Limit stream to 1 active client on GTX 1650 and check Windows Auto HDR if Event 4125 coincides.'
             }
             [void](Add-NexaDeskStutterWithCooldown -Tracker $stutterTracker -Timestamp $now -Cause 'NVENC_ENCODING_BOTTLENECK' -Confidence 'HIGH' `
                 -Observed "nvenc_encode_wait_timeout_delta=$nvTimeoutDelta, active_sessions=$activeSess" `
@@ -446,7 +569,7 @@ try {
                 -Observed "client_rtt_ms=$clientRtt on $ClientIp" `
                 -Recommendation 'Enable Audio FX ON, keep bitrate 8-10 Mbps on 2.4 GHz Wi-Fi, or move closer/use Ethernet.')
         }
-        if (-not $sunPid) {
+        if (-not $sunPid -and -not $SkipHardwareProbes) {
             [void](Add-NexaDeskStutterWithCooldown -Tracker $stutterTracker -Timestamp $now -Cause 'UNKNOWN' -Confidence 'HIGH' `
                 -Observed 'sunshine_running=false' `
                 -Recommendation 'Sunshine exited or was stopped during soak test.')
@@ -457,41 +580,69 @@ try {
         $loopOverheads.Add($loopOverMs)
 
         $row = [pscustomobject]@{
-            timestampUtc   = $nowUtc
-            elapsedSec     = $elapsed
-            cpuPct         = $cpuPct
-            ramUsedMb      = $ramUsedMb
-            gpuTempC       = $gpuTemp
-            gpuUtilPct     = $gpuUtil
-            nvencUtilPct   = $nvencUtil
-            vramUsedMb     = $vramUsed
-            vramPct        = $vramPct
-            sunshinePid    = $sunPid
-            streamUdp      = $sunUdpActive
-            clientRttMs    = $clientRtt
-            vbCableOk      = $vbCableOk
-            ctrlCount      = $ctrlCount
+            timestamp_utc              = $nowUtc
+            elapsed_s                  = $elapsed
+            cpu_pct                    = $cpuPct
+            ram_used_mb                = $ramUsedMb
+            ram_total_mb               = $ramTotalMb
+            ram_available_mb           = $ramAvailMb
+            memory_compression_mb      = $latestMemCompMb
+            gpu_temp_c                 = $gpuTemp
+            gpu_util_pct               = $gpuUtil
+            nvenc_util_pct             = $nvencUtil
+            vram_used_mb               = $vramUsed
+            vram_total_mb              = $vramTotal
+            vram_pressure_pct          = $vramPct
+            sunshine_pid               = $sunPid
+            sunshine_memory_mb         = $sunMemMb
+            streamUdp                  = $sunUdpActive
+            game_alive                 = $gameAlive
+            game_process_name          = $gameStatus.ProcessName
+            game_pid                   = $gameStatus.ProcessId
+            game_memory_mb             = $gameStatus.MemoryMb
+            client_rtt_ms              = $clientRtt
+            ping_timed_out             = $pingTimedOut
+            vb_cable_ok                = $vbCableOk
+            controller_present_count   = $ctrlPresentCount
+            controller_connected_count = $ctrlConnectedCount
+            sample_gap_ms              = $gapMs
+            nvenc_timeouts_delta       = $nvTimeoutDelta
+            hdr_4125_delta             = $hdr4125Delta
         }
         $samples.Add($row)
 
-        $csvLine = '{0},{1},{2},{3},{4},{5},{6},{7},{8},{9},{10},{11},{12},{13},{14},{15},NOT_MEASURED,60,"{16}","{17}","{18}",{19},{20},{21},{22},{23},{24},{25},{26},{27}' -f `
-            $nowUtc, $elapsed, $cpuPct, $ramUsedMb, $ramTotalMb, $gpuTemp, $gpuUtil, $nvencUtil, `
-            $vramUsed, $vramTotal, $vramPct, $gpuClock, $gpuPower, $sunPid, `
-            $sunUdpActive, $gameAlive, $wifiBand, $wifiMbps, $wifiSig, `
-            $(if ($null -ne $clientRtt) { $clientRtt } else { '' }), $vbCableOk, $ctrlCount, `
-            $gapMs, $loopOverMs, $nvTimeoutDelta, $wsa10055Delta, $activeSess, $hdr4125Delta
-        Add-Content -Path $csvPath -Value $csvLine -Encoding UTF8
+        $csvFields = @(
+            $nowUtc, $elapsed, $cpuPct, $ramUsedMb, $ramTotalMb, $gpuTemp,
+            $gpuUtil, $nvencUtil, $vramUsed, $vramTotal, $vramPct,
+            $gpuClock, $gpuPower, $sunPid, $sunUdpActive, $gameAlive,
+            'NOT_MEASURED', 60, $wifiBand, $wifiMbps, $wifiSig,
+            $(if ($null -ne $clientRtt) { $clientRtt } else { '' }), $vbCableOk, $ctrlPresentCount, $gapMs,
+            $loopOverMs, $nvTimeoutDelta, $wsa10055Delta, $activeSess,
+            $hdr4125Delta, $tickMeta.SequenceNumber, $tickMeta.ScheduledOffsetSec, $tickMeta.SchedulingDelayMs,
+            $tickMeta.MissedIntervalsDelta, $ramAvailMb, $latestMemCompMb, $gameStatus.ProcessName,
+            $gameStatus.ProcessId, $gameStatus.MemoryMb, $sunMemMb, $encoderRestartsDelta,
+            $disconnectsDelta, $pingTimedOut, $ctrlConnectedCount,
+            $latestAdapterName, $latestConnectionType, $latestWifiSsid, $latestWifiProto, $latestEthernetStatus,
+            $clientTelemetry.status
+        )
+        $csvLine = ($csvFields | ForEach-Object { Format-NexaDeskCsvField -Value $_ }) -join ','
+        [void](Write-NexaDeskCsvLineSafe -Writer $csvWriter -Line $csvLine)
 
-        $tick++
-        $sleepMs = [int]($nextTickAt - (Get-Date)).TotalMilliseconds
-        while ($nextTickAt -le (Get-Date)) { $nextTickAt = $nextTickAt.AddSeconds($IntervalSeconds) }
-        if ($sleepMs -gt 50) { Start-Sleep -Milliseconds $sleepMs }
+        $nextSlotTargetMs = [double]($tickMeta.SlotIndex + 1L) * $scheduler.IntervalMs
+        if ($nextSlotTargetMs -ge $targetDurationMs) {
+            $remToEndMs = [int][math]::Max(0.0, ($targetDurationMs - (Get-NexaDeskSchedulerNowMs -Scheduler $scheduler)))
+            if ($remToEndMs -gt 20) { Start-Sleep -Milliseconds $remToEndMs }
+            break
+        }
+        $sleepMs = [int][math]::Max(0.0, ($nextSlotTargetMs - (Get-NexaDeskSchedulerNowMs -Scheduler $scheduler)))
+        if ($sleepMs -gt 20) { Start-Sleep -Milliseconds $sleepMs }
     }
 } finally {
     if ($slowHandle -and -not $slowHandle.IsCompleted) { try { $slowPs.Stop() } catch { } }
     if ($slowPs) { try { $slowPs.Dispose() } catch { } }
     if ($slowRunspace) { try { $slowRunspace.Close(); $slowRunspace.Dispose() } catch { } }
-    $avgRtt = $null; $medRtt = $null; $p95Rtt = $null; $jitterRtt = $null; $lossPct = $null
+
+    $avgRtt = $null; $medRtt = $null; $p95Rtt = $null; $p99Rtt = $null; $maxRtt = $null; $jitterRtt = $null; $lossPct = $null
     if ($pingTotalCount -gt 0) {
         $lossPct = [math]::Round(($pingFailCount / $pingTotalCount) * 100.0, 2)
     }
@@ -500,9 +651,11 @@ try {
         $avgRtt = [math]::Round([double]($sortedRtt | Measure-Object -Average).Average, 2)
         $midIdx = [int][math]::Floor($sortedRtt.Count / 2.0)
         $medRtt = [math]::Round([double]$sortedRtt[$midIdx], 2)
-        $p95Idx = [int][math]::Floor($sortedRtt.Count * 0.95)
-        if ($p95Idx -ge $sortedRtt.Count) { $p95Idx = $sortedRtt.Count - 1 }
+        $p95Idx = [math]::Min(($sortedRtt.Count - 1), [int][math]::Floor($sortedRtt.Count * 0.95))
         $p95Rtt = [math]::Round([double]$sortedRtt[$p95Idx], 2)
+        $p99Idx = [math]::Min(($sortedRtt.Count - 1), [int][math]::Floor($sortedRtt.Count * 0.99))
+        $p99Rtt = [math]::Round([double]$sortedRtt[$p99Idx], 2)
+        $maxRtt = [math]::Round([double]$sortedRtt[-1], 2)
         if ($rtts.Count -gt 1) {
             $diffs = 0.0
             for ($i = 1; $i -lt $rtts.Count; $i++) { $diffs += [math]::Abs([double]$rtts[$i] - [double]$rtts[$i - 1]) }
@@ -510,50 +663,100 @@ try {
         }
     }
 
-    $vramVals = @($samples | Where-Object { $null -ne $_.vramPct } | ForEach-Object { [double]$_.vramPct })
-    $tempVals = @($samples | Where-Object { $null -ne $_.gpuTempC } | ForEach-Object { [double]$_.gpuTempC })
-    $nvVals   = @($samples | Where-Object { $null -ne $_.nvencUtilPct } | ForEach-Object { [double]$_.nvencUtilPct })
-    $cpuVals  = @($samples | Where-Object { $null -ne $_.cpuPct } | ForEach-Object { [double]$_.cpuPct })
+    $sampleArr = $samples.ToArray()
+    $vramVals = @($sampleArr | Where-Object { $null -ne $_.vram_pressure_pct } | ForEach-Object { [double]$_.vram_pressure_pct })
+    $tempVals = @($sampleArr | Where-Object { $null -ne $_.gpu_temp_c } | ForEach-Object { [double]$_.gpu_temp_c })
+    $nvVals   = @($sampleArr | Where-Object { $null -ne $_.nvenc_util_pct } | ForEach-Object { [double]$_.nvenc_util_pct })
+    $cpuVals  = @($sampleArr | Where-Object { $null -ne $_.cpu_pct } | ForEach-Object { [double]$_.cpu_pct })
+    $ramVals  = @($sampleArr | Where-Object { $null -ne $_.ram_used_mb } | ForEach-Object { [double]$_.ram_used_mb })
+    $loopArr  = $loopOverheads.ToArray()
     $markerFile = Join-Path $reportDir 'incident_markers.jsonl'
     $markerCount = if (Test-Path $markerFile) { @(Get-Content $markerFile).Count } else { 0 }
 
+    $netSummary = [ordered]@{
+        clientIpProbe          = if ($ClientIp) { $ClientIp } else { 'NOT_SUPPLIED' }
+        clientIpSource         = $clientIpSource
+        avgRttMs               = $avgRtt
+        medianRttMs            = $medRtt
+        p95RttMs               = $p95Rtt
+        p99RttMs               = $p99Rtt
+        maxRttMs               = $maxRtt
+        jitterMs               = $jitterRtt
+        packetLossPct          = $lossPct
+        pingTimeoutsCount      = $pingFailCount
+        maxConsecutiveTimeouts = $maxConsecutivePingFails
+        adapterName            = $latestAdapterName
+        connectionType         = $latestConnectionType
+        wifiSsid               = if ($latestWifiSsid) { $latestWifiSsid } else { 'UNAVAILABLE' }
+        wifiBand               = if ($wifiBand) { $wifiBand } else { 'UNAVAILABLE' }
+        wifiProtocol           = if ($latestWifiProto) { $latestWifiProto } else { 'UNAVAILABLE' }
+        linkSpeedMbps          = $wifiMbps
+        ethernetStatus         = $latestEthernetStatus
+    }
+
+    $diagnosticEvents = Resolve-NexaDeskDiagnosticEvents -Samples $sampleArr -ReferenceTimestamp $startTime
+    $memPressureReport = Get-NexaDeskMemoryPressureReport -Samples $sampleArr -LatestMemoryCompressionMb $latestMemCompMb
+    $networkComparison = Resolve-NexaDeskNetworkProfileComparison -LanStatus $latestLanStatus -NetworkStats $netSummary
+    $sunAssetsWeb = if ($sunExeInfo.Directory) { Join-Path $sunExeInfo.Directory 'assets\web' } else { '' }
+    $sunConfFile = if ($sunExeInfo.Directory) { Join-Path $sunExeInfo.Directory 'config\sunshine.conf' } else { '' }
+    $sunProfileRecs = Get-NexaDeskSunshineProfileRecommendations -SunshineAssetsWebDir $sunAssetsWeb -SunshineConfPath $sunConfFile `
+        -NvencTimeoutsObserved ($totalNvencTimeouts -gt 0) -AutoHdrObserved ($totalHdr4125 -gt 0) -IsWifi24Ghz ($wifiBand -match '2\.4')
+
     $summary = [ordered]@{
-        schemaVersion          = 'nexadesk.soak.v2'
-        reportDir              = $reportDir
-        startedAtUtc           = $startTime.ToUniversalTime().ToString('o')
-        finishedAtUtc          = (Get-Date).ToUniversalTime().ToString('o')
-        actualDurationSec      = [math]::Round(((Get-Date) - $startTime).TotalSeconds, 1)
-        intervalSeconds        = $IntervalSeconds
-        sampleCount            = $samples.Count
-        stutterEventCount      = $stutters.Count
-        stutterCooldownSeconds = $stutterTracker.CooldownSeconds
-        suppressedDuplicateEvents = $stutterTracker.SuppressedCount
-        collectionGapCount     = $collectionGapCount
-        maxSampleGapMs         = $maxSampleGapMs
-        avgLoopOverheadMs      = if ($loopOverheads.Count -gt 0) { [math]::Round([double]($loopOverheads | Measure-Object -Average).Average, 1) } else { $null }
-        gameRenderedFpsStatus  = 'EXTERNAL_FPS_COLLECTOR_NOT_ATTACHED (never inferred from stream FPS)'
-        clientTelemetryStatus  = 'CLIENT_TELEMETRY_UNAVAILABLE (record Moonlight Android stats overlay separately)'
-        networkStats           = [ordered]@{
-            clientIpProbe   = if ($ClientIp) { $ClientIp } else { 'NOT_SUPPLIED' }
-            clientIpSource  = $clientIpSource
-            avgRttMs        = $avgRtt
-            medianRttMs     = $medRtt
-            p95RttMs        = $p95Rtt
-            jitterMs        = $jitterRtt
-            packetLossPct   = $lossPct
+        schemaVersion                 = 'nexadesk.soak.v2'
+        reportDir                     = $reportDir
+        startedAtUtc                  = $startTime.ToUniversalTime().ToString('o')
+        finishedAtUtc                 = (Get-Date).ToUniversalTime().ToString('o')
+        actualDurationSec             = [math]::Round($scheduler.Stopwatch.Elapsed.TotalSeconds, 1)
+        intervalSeconds               = $IntervalSeconds
+        sampleCount                   = $samples.Count
+        stutterEventCount             = $stutters.Count
+        stutterCooldownSeconds        = $stutterTracker.CooldownSeconds
+        suppressedDuplicateEvents     = $stutterTracker.SuppressedCount
+        collectionGapCount            = $collectionGapCount
+        maxSampleGapMs                = $maxSampleGapMs
+        avgLoopOverheadMs             = if ($loopArr.Length -gt 0) { [math]::Round([double]($loopArr | Measure-Object -Average).Average, 1) } else { $null }
+        samplingStats                 = [ordered]@{
+            missedIntervals      = $scheduler.MissedIntervals
+            maxSchedulingDelayMs = $scheduler.MaxDelayMs
         }
-        sunshineAnomalies      = [ordered]@{
+        writerStats                   = [ordered]@{
+            attemptCount = $csvWriter.AttemptCount
+            successCount = $csvWriter.SuccessCount
+            retryCount   = $csvWriter.RetryCount
+            failureCount = $csvWriter.FailureCount
+            pendingCount = $csvWriter.PendingLines.Count
+            errors       = $csvWriter.Errors.ToArray()
+        }
+        gameRenderedFpsStatus         = 'EXTERNAL_FPS_COLLECTOR_NOT_ATTACHED (never inferred from stream FPS)'
+        clientTelemetryStatus         = 'CLIENT_TELEMETRY_UNAVAILABLE (record Moonlight Android stats overlay separately)'
+        clientTelemetry               = $clientTelemetry
+        networkStats                  = $netSummary
+        networkComparison             = $networkComparison
+        sunshineAnomalies             = [ordered]@{
             sunshineLogPath          = $SunshineLogPath
             nvencEncodeTimeoutsDelta = $totalNvencTimeouts
+            encoderRestartsDelta     = $totalEncoderRestarts
+            clientDisconnectsDelta   = $totalClientDisconnects
             wsasendEnobufsDelta      = $totalWsaEnobufs
             maxConcurrentSessions    = $maxObservedSessions
             displayHdr4125Events     = $totalHdr4125
         }
-        incidentMarkersCount   = $markerCount
-        vramPeakPct            = if ($vramVals.Count -gt 0) { ($vramVals | Measure-Object -Maximum).Maximum } else { $null }
-        gpuTempMaxC            = if ($tempVals.Count -gt 0) { ($tempVals | Measure-Object -Maximum).Maximum } else { $null }
-        nvencMaxPct            = if ($nvVals.Count -gt 0) { ($nvVals | Measure-Object -Maximum).Maximum } else { $null }
-        cpuAvgPct              = if ($cpuVals.Count -gt 0) { [math]::Round(($cpuVals | Measure-Object -Average).Average, 2) } else { $null }
+        controllerInventory           = [ordered]@{
+            presentCount   = $ctrlPresentCount
+            connectedCount = $ctrlConnectedCount
+            devices        = $latestControllers
+        }
+        gameLifecycleTransitions      = $gameLifecycle.Transitions.ToArray()
+        incidentMarkersCount          = $markerCount
+        vramPeakPct                   = if ($vramVals.Count -gt 0) { ($vramVals | Measure-Object -Maximum).Maximum } else { $null }
+        gpuTempMaxC                   = if ($tempVals.Count -gt 0) { ($tempVals | Measure-Object -Maximum).Maximum } else { $null }
+        nvencMaxPct                   = if ($nvVals.Count -gt 0) { ($nvVals | Measure-Object -Maximum).Maximum } else { $null }
+        cpuAvgPct                     = if ($cpuVals.Count -gt 0) { [math]::Round(($cpuVals | Measure-Object -Average).Average, 2) } else { $null }
+        ramPeakUsedMb                 = if ($ramVals.Count -gt 0) { ($ramVals | Measure-Object -Maximum).Maximum } else { $null }
+        memoryPressureReport          = $memPressureReport
+        diagnosticEvents              = $diagnosticEvents
+        sunshineProfileRecommendations = $sunProfileRecs
     }
 
     if ($stutters.Count -eq 0) {
@@ -561,7 +764,7 @@ try {
     } else {
         ConvertTo-Json -InputObject ($stutters.ToArray()) -Depth 5 | Set-Content -Path $eventsJsonPath -Encoding UTF8
     }
-    $summary | ConvertTo-Json -Depth 5 | Set-Content -Path $summaryJsonPath -Encoding UTF8
+    $summary | ConvertTo-Json -Depth 7 | Set-Content -Path $summaryJsonPath -Encoding UTF8
     Remove-Item -Path $soakStateFile -Force -ErrorAction SilentlyContinue
 
     Write-Host ''
