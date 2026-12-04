@@ -2,11 +2,12 @@
 
 **Last Reconciled:** 2026-12-04 *(preserving `2026-11-30` Milestone 2 & Phase 3 historical backups)*  
 **Canonical GitHub Repository:** `https://github.com/3435arun3435-boop/EpicsDisk.git`  
-**Active Development Branch:** `phase-6/secure-control-plane-mvp` *(child branch from `phase-4/software-implementation-slices` @ `78cd9564`; `phase-4/audit-and-continuation` @ `df4c0128`; `phase-4/ci-gradle-and-g1-validation` @ `c5ab094`; `phase-3/native-host-manager` preserved at `949de0ed`)*  
-**Verified 4/4 CI Run (`78cd956`):** GitHub Actions [`#47204592171`](https://github.com/3435arun3435-boop/EpicsDisk/actions/runs/47204592171) — **4/4 Jobs `success`** (`frontend-clients`, `rust-workspace (windows-latest)`, `rust-workspace (macos-latest)`, `android-client`)  
+**Active Development Branch:** `phase-6/telemetry-soak-hardening` *(child branch from `phase-6/secure-control-plane-mvp` @ `0d61ccd6`; `phase-4/software-implementation-slices` @ `78cd9564`; `phase-4/audit-and-continuation` @ `df4c0128`; `phase-4/ci-gradle-and-g1-validation` @ `c5ab094`; `phase-3/native-host-manager` preserved at `949de0ed`)*  
+**Verified 4/4 CI Baseline (`0d61ccd6`):** Prior `phase-6/secure-control-plane-mvp` CI verified; updated CI run triggered on `phase-6/telemetry-soak-hardening` (`ci-nexadesk.yml` now includes `Start-NexaDesk-Gaming-SoakTest.Tests.ps1`).  
 **Master Repository Audit:** [`docs/MASTER_PROJECT_AUDIT.md`](docs/MASTER_PROJECT_AUDIT.md)  
 **Phase 6 Control Plane Report:** [`docs/PHASE_6_CONTROL_PLANE_IMPLEMENTATION_REPORT.md`](docs/PHASE_6_CONTROL_PLANE_IMPLEMENTATION_REPORT.md)  
-**Overall Project Gate:** **NOT `PRODUCTION READY` — Software/Integration Verified (`59/59` Rust + `21/21` Android JUnit4 + `10/10` Desktop TS + `3/3` macOS TS + `45/45` PowerShell + `583`-component SBOM `--check` + `RELEASE_HYGIENE_PASS`) | Controlled `G-1..G-4` & Hardware Validation `PENDING`, Apple HW `BLOCKED`**
+**Gaming Telemetry Hardening Report:** [`docs/GAMING_TELEMETRY_HARDENING_REPORT.md`](docs/GAMING_TELEMETRY_HARDENING_REPORT.md)  
+**Overall Project Gate:** **NOT `PRODUCTION READY` — Software/Telemetry Verified (`19/19` Pester + `50/50` PowerShell Launcher + `583`-component SBOM `--check` + `RELEASE_HYGIENE_PASS`; Rust/Android/Frontend untouched) | Post-Hardening Soak Benchmark & Controlled A/B `G-1..G-4` `PENDING`, Apple HW `BLOCKED`**
 
 ---
 
