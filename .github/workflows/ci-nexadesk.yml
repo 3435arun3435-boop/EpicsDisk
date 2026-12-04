@@ -32,6 +32,7 @@ jobs:
         run: |
           python compliance/SBOM/generate_workspace_sbom.py --check
           powershell -NoProfile -ExecutionPolicy Bypass -File ".\scripts\windows\Check-NexaDesk-ReleaseHygiene.ps1"
+          powershell -NoProfile -ExecutionPolicy Bypass -Command "$res = Invoke-Pester -Path '.\tests\powershell\Start-NexaDesk-Gaming-SoakTest.Tests.ps1' -PassThru; if (-not $res -or $res.FailedCount -gt 0) { exit 1 }"
       - if: matrix.os == 'macos-latest'
         run: |
           swiftc -typecheck platform/macos/NexaDeskMacBridge.swift

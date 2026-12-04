@@ -101,10 +101,17 @@ if ($latestReport -and (Test-Path (Join-Path $latestReport.FullName 'summary.jso
     Assert-True ($sum.networkStats.clientIpProbe -ne '127.0.0.1') 'Soak collector never fabricates 127.0.0.1 as ClientIp'
     Assert-True ($sum.sampleCount -ge 1) 'Soak collector records >= 1 sample at 1s interval'
     Assert-True ($sum.collectionGapCount -eq 0 -and $sum.stutterCooldownSeconds -eq 30) 'Soak collector achieves zero collection gaps and records cooldown metadata'
+    Assert-True ($sum.writerStats.failureCount -eq 0 -and $sum.samplingStats.missedIntervals -ge 0) 'Soak collector exposes writerStats and monotonic samplingStats'
+    Assert-True ($sum.clientTelemetry.status -eq 'UNAVAILABLE' -and $sum.sunshineProfileRecommendations.sunshineConfMutated -eq $false) 'Soak collector marks unavailable client telemetry honestly and never mutates sunshine.conf'
     Remove-Item -Path $latestReport.FullName -Recurse -Force -ErrorAction SilentlyContinue
 } else {
     Assert-True $false 'Soak collector produced summary.json'
 }
+$diagJson = & (Join-Path $scriptDir 'Get-NexaDeskGamingDiagnostics.ps1') -Json | ConvertFrom-Json
+Assert-True ($diagJson.schemaVersion -eq 'nexadesk.gaming-diagnostics.v1' -and $diagJson.readOnly -eq $true -and $diagJson.sunshineConfMutated -eq $false) 'Diagnostics CLI outputs read-only JSON without mutating sunshine.conf'
+$checkJsonRaw = powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $scriptDir 'Check-NexaDesk-Gaming.ps1') -Json
+$checkJson = $checkJsonRaw | ConvertFrom-Json
+Assert-True ($null -ne $checkJson.State -and $null -ne $checkJson.SunshineFound) 'Check-NexaDesk-Gaming returns valid structured readiness JSON'
 Remove-Item -Path $soakTestStateDir -Recurse -Force -ErrorAction SilentlyContinue
 
 # 6. Physical Android harness unit checks (secret redaction, ADB parsing, emulator IP ban, Moto G34 match, safe preflight)
