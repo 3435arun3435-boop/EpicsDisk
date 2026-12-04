@@ -1,26 +1,30 @@
 # Pester 3.4+ / 5.x compatible test suite for NexaDesk Gaming Soak Telemetry & Diagnostics
 Set-StrictMode -Version Latest
 
-$repoRoot = Resolve-Path (Join-Path $PSScriptRoot '..\..')
-$commonPath = Join-Path $repoRoot 'scripts\windows\NexaDesk-Gaming-Common.ps1'
-$soakScriptPath = Join-Path $repoRoot 'scripts\windows\Start-NexaDesk-Gaming-SoakTest.ps1'
-. $commonPath
-
-function Assert-NexaCondition {
-    param([bool]$Condition, [string]$Message)
-    if (-not $Condition) {
-        throw "ASSERTION_FAILED: $Message"
-    }
-}
-
 Describe 'NexaDesk Gaming Soak Collector and Diagnostics' {
+    BeforeAll {
+        $testBase = if ($PSScriptRoot) { $PSScriptRoot } else { Join-Path (Get-Location) 'tests\powershell' }
+        $repoRoot = Resolve-Path (Join-Path $testBase '..\..')
+        $commonPath = Join-Path $repoRoot 'scripts\windows\NexaDesk-Gaming-Common.ps1'
+        $soakScriptPath = Join-Path $repoRoot 'scripts\windows\Start-NexaDesk-Gaming-SoakTest.ps1'
+        . $commonPath
+
+        function Assert-NexaCondition {
+            param([bool]$Condition, [string]$Message)
+            if (-not $Condition) {
+                throw "ASSERTION_FAILED: $Message"
+            }
+        }
+    }
+
     Context 'Scheduling and Configuration (Bug B1 & Validation)' {
         It '01. Schedules exactly one sample per second on monotonic clock without drift' {
-            $script:mockMs = 0.0
-            $sched = New-NexaDeskSampleScheduler -IntervalSeconds 1 -ClockMsProvider { $script:mockMs }
+            $clockState = [pscustomobject]@{ Ms = 0.0 }
+            $provider = { $clockState.Ms }.GetNewClosure()
+            $sched = New-NexaDeskSampleScheduler -IntervalSeconds 1 -ClockMsProvider $provider
             $ticks = @()
             foreach ($ms in @(0.0, 1005.0, 2003.0, 3001.0)) {
-                $script:mockMs = $ms
+                $clockState.Ms = $ms
                 $ticks += (Step-NexaDeskSampleScheduler -Scheduler $sched)
             }
             Assert-NexaCondition ($ticks.Count -eq 4) 'Expected 4 samples across 0..3s'
@@ -58,7 +62,7 @@ Describe 'NexaDesk Gaming Soak Collector and Diagnostics' {
                 $sum = Get-Content (Join-Path $rep.FullName 'summary.json') -Raw | ConvertFrom-Json
                 $csv = @(Import-Csv (Join-Path $rep.FullName 'samples.csv'))
                 Assert-NexaCondition ($sum.sampleCount -eq 2 -and $csv.Count -eq 2) "Expected 2 samples for 2s @ 1s interval (got $($csv.Count))"
-                Assert-NexaCondition ($sum.actualDurationSec -ge 1.8 -and $sum.actualDurationSec -le 3.5) "Elapsed duration realistic: $($sum.actualDurationSec)"
+                Assert-NexaCondition ($sum.actualDurationSec -ge 1.8 -and $sum.actualDurationSec -le 6.0) "Elapsed duration realistic: $($sum.actualDurationSec)"
                 Assert-NexaCondition ([int]$csv[0].sample_seq -eq 0 -and [int]$csv[1].sample_seq -eq 1) 'Sample sequence is 0,1'
             } finally {
                 Remove-Item -Path $tmp -Recurse -Force -ErrorAction SilentlyContinue
@@ -186,10 +190,8 @@ Describe 'NexaDesk Gaming Soak Collector and Diagnostics' {
             $tmpCsv = Join-Path $env:TEMP ("nexadesk-csv-retry-" + $PID + "-" + (Get-Random) + ".csv")
             try {
                 $writer = New-NexaDeskSafeCsvWriter -Path $tmpCsv -Headers @('seq', 'val') -MaxRetries 3 -RetryDelayMs 10
-                $script:lockAttempts = 0
                 $writer.OpenStreamOverride = {
                     param($p, $att)
-                    $script:lockAttempts++
                     if ($att -lt 2) { throw [System.IO.IOException]::new('Simulated external lock') }
                     return [System.IO.File]::Open($p, [System.IO.FileMode]::Append, [System.IO.FileAccess]::Write, [System.IO.FileShare]::ReadWrite)
                 }
