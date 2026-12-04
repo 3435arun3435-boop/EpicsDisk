@@ -102,7 +102,7 @@ if ($latestReport -and (Test-Path (Join-Path $latestReport.FullName 'summary.jso
     Assert-True ($sum.sampleCount -ge 1) 'Soak collector records >= 1 sample at 1s interval'
     Assert-True ($sum.collectionGapCount -eq 0 -and $sum.stutterCooldownSeconds -eq 30) 'Soak collector achieves zero collection gaps and records cooldown metadata'
     Assert-True ($sum.writerStats.failureCount -eq 0 -and $sum.samplingStats.missedIntervals -ge 0) 'Soak collector exposes writerStats and monotonic samplingStats'
-    Assert-True ($sum.clientTelemetry.status -eq 'UNAVAILABLE' -and $sum.sunshineProfileRecommendations.sunshineConfMutated -eq $false) 'Soak collector marks unavailable client telemetry honestly and never mutates sunshine.conf'
+    Assert-True (($sum.clientTelemetry.status -in @('UNAVAILABLE', 'OVERLAY_CAPTURE_UNAVAILABLE')) -and ($null -eq $sum.clientTelemetry.avg_fps) -and $sum.sunshineProfileRecommendations.sunshineConfMutated -eq $false) 'Soak collector marks unavailable client telemetry honestly and never mutates sunshine.conf'
     Remove-Item -Path $latestReport.FullName -Recurse -Force -ErrorAction SilentlyContinue
 } else {
     Assert-True $false 'Soak collector produced summary.json'
