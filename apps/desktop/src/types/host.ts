@@ -185,6 +185,7 @@ export type NavTab =
   | "overview"
   | "gaming"
   | "desktop"
+  | "control_plane"
   | "hardware"
   | "diagnostics"
   | "settings"
@@ -383,4 +384,115 @@ export interface VirtualGamepadMatrix {
   live_viiper_verified: boolean;
   active_policy_note: string;
   backends: VirtualGamepadBackendSummary[];
+}
+
+export interface ControlPlaneConfigInput {
+  server_addr: string;
+  expected_cert_sha256: string;
+  admin_token?: string | null;
+  timeout_ms?: number | null;
+  max_retries?: number | null;
+}
+
+export interface ControlPlaneStatusSnapshot {
+  configured: boolean;
+  server_addr: string | null;
+  cert_pin_prefix: string | null;
+  connection_state: string;
+  protocol_version: string | null;
+  host_id: string | null;
+  tls_configured: boolean;
+  streaming_engine_control_only: boolean;
+  public_wan_relay_active: boolean;
+  active_device_id: string | null;
+  active_session_id: string | null;
+  has_session_token: boolean;
+  has_admin_token: boolean;
+  last_error: string | null;
+}
+
+export interface ControlPlanePairingChallengeView {
+  challenge_id: string;
+  pairing_uri: string;
+  pairing_pin: string;
+  expires_at_secs: number;
+}
+
+export interface DesktopConfirmPairingInput {
+  pairing_uri?: string | null;
+  challenge_id?: string | null;
+  nonce_hex?: string | null;
+  host_id?: string | null;
+  host_fingerprint_sha256?: string | null;
+  expires_at_secs?: number | null;
+  pairing_pin: string;
+  device_id: string;
+  device_name: string;
+  device_type?: string | null;
+  engine_mode?: string | null;
+}
+
+export interface ControlPlaneDevicePermissionsView {
+  view: boolean;
+  input: boolean;
+  audio: boolean;
+  files: boolean;
+  clipboard: boolean;
+  gamepad: boolean;
+  system_actions: boolean;
+}
+
+export interface ControlPlaneDeviceView {
+  device_id: string;
+  device_name: string;
+  device_type: string;
+  host_id: string;
+  revoked: boolean;
+  registered_at_secs: number;
+  last_seen_secs: number;
+  permissions: ControlPlaneDevicePermissionsView;
+  allowed_folders: string[];
+}
+
+export interface ControlPlaneSessionView {
+  session_id: string;
+  device_id: string;
+  engine_mode: string;
+  protocol_version: string;
+  created_at_secs: number;
+  last_activity_secs: number;
+  expires_at_secs: number;
+  state: string;
+}
+
+export interface ControlPlanePairingOutcome {
+  device: ControlPlaneDeviceView;
+  session: ControlPlaneSessionView;
+  has_session_token: boolean;
+}
+
+export interface ControlPlaneCurrentSessionView {
+  device: ControlPlaneDeviceView;
+  session: ControlPlaneSessionView;
+}
+
+export interface ControlPlaneAuditEventView {
+  id: number;
+  timestamp_secs: number;
+  request_id: string;
+  correlation_id: string;
+  actor_device_id: string | null;
+  event_type: string;
+  outcome: string;
+  detail: string;
+}
+
+export interface UpdateDevicePermissionsInput {
+  admin_token?: string | null;
+  device_id: string;
+  files: boolean;
+  clipboard: boolean;
+  gamepad: boolean;
+  system_actions: boolean;
+  allowed_folders: string[];
 }

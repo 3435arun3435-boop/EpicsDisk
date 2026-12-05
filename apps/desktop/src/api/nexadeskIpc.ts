@@ -1,7 +1,16 @@
 import { invoke } from "@tauri-apps/api/core";
 import type {
   AdaptiveProfileRecommendation,
+  ControlPlaneAuditEventView,
+  ControlPlaneConfigInput,
+  ControlPlaneCurrentSessionView,
+  ControlPlaneDeviceView,
+  ControlPlanePairingChallengeView,
+  ControlPlanePairingOutcome,
+  ControlPlaneSessionView,
+  ControlPlaneStatusSnapshot,
   DesktopAudioAuditReport,
+  DesktopConfirmPairingInput,
   DesktopStatusSnapshot,
   FailoverDecision,
   GamingActionResult,
@@ -12,6 +21,7 @@ import type {
   SessionPermissions,
   SessionStatus,
   ShutdownAck,
+  UpdateDevicePermissionsInput,
   VirtualGamepadMatrix,
   WindowsCapabilityReport,
 } from "../types/host";
@@ -100,4 +110,105 @@ export function setSessionPermissions(
   permissions: SessionPermissions
 ): Promise<SessionStatus> {
   return invoke<SessionStatus>("set_session_permissions", { permissions });
+}
+
+export function configureControlPlane(
+  config: ControlPlaneConfigInput
+): Promise<ControlPlaneStatusSnapshot> {
+  return invoke<ControlPlaneStatusSnapshot>("configure_control_plane", { config });
+}
+
+export function getControlPlaneStatus(
+  probeHealth = false
+): Promise<ControlPlaneStatusSnapshot> {
+  return invoke<ControlPlaneStatusSnapshot>("get_control_plane_status", {
+    probeHealth,
+  });
+}
+
+export function createControlPlanePairing(
+  adminToken?: string,
+  ttlSecs?: number
+): Promise<ControlPlanePairingChallengeView> {
+  return invoke<ControlPlanePairingChallengeView>("create_control_plane_pairing", {
+    adminToken: adminToken ?? null,
+    ttlSecs: ttlSecs ?? null,
+  });
+}
+
+export function confirmControlPlanePairing(
+  input: DesktopConfirmPairingInput
+): Promise<ControlPlanePairingOutcome> {
+  return invoke<ControlPlanePairingOutcome>("confirm_control_plane_pairing", {
+    input,
+  });
+}
+
+export function cancelControlPlanePairing(
+  challengeId: string,
+  adminToken?: string
+): Promise<boolean> {
+  return invoke<boolean>("cancel_control_plane_pairing", {
+    adminToken: adminToken ?? null,
+    challengeId,
+  });
+}
+
+export function listControlPlaneDevices(
+  adminToken?: string
+): Promise<ControlPlaneDeviceView[]> {
+  return invoke<ControlPlaneDeviceView[]>("list_control_plane_devices", {
+    adminToken: adminToken ?? null,
+  });
+}
+
+export function updateControlPlaneDevicePermissions(
+  input: UpdateDevicePermissionsInput
+): Promise<ControlPlaneDeviceView> {
+  return invoke<ControlPlaneDeviceView>(
+    "update_control_plane_device_permissions",
+    { input }
+  );
+}
+
+export function revokeControlPlaneDevice(
+  deviceId: string,
+  adminToken?: string
+): Promise<boolean> {
+  return invoke<boolean>("revoke_control_plane_device", {
+    adminToken: adminToken ?? null,
+    deviceId,
+  });
+}
+
+export function getControlPlaneSession(): Promise<ControlPlaneCurrentSessionView> {
+  return invoke<ControlPlaneCurrentSessionView>("get_control_plane_session");
+}
+
+export function reconnectControlPlaneSession(
+  sessionId: string,
+  deviceId: string,
+  adminToken?: string
+): Promise<ControlPlaneSessionView> {
+  return invoke<ControlPlaneSessionView>("reconnect_control_plane_session", {
+    adminToken: adminToken ?? null,
+    sessionId,
+    deviceId,
+  });
+}
+
+export function disconnectControlPlaneSession(
+  sessionId?: string
+): Promise<boolean> {
+  return invoke<boolean>("disconnect_control_plane_session", {
+    sessionId: sessionId ?? null,
+  });
+}
+
+export function listControlPlaneAudit(
+  adminToken?: string
+): Promise<ControlPlaneAuditEventView[]> {
+  return invoke<ControlPlaneAuditEventView[]>("list_control_plane_audit", {
+    adminToken: adminToken ?? null,
+  });
 }

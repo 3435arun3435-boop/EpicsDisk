@@ -3,9 +3,16 @@
 //! Windows UI thread and System Tray stay responsive at all times.
 
 pub mod bridge;
+pub mod control_plane_client;
 pub mod tray;
 
 use bridge::{BridgeError, HostManagerBridge, ShutdownAck};
+use control_plane_client::{
+    ControlPlaneAuditEventView, ControlPlaneConfigInput, ControlPlaneCurrentSessionView,
+    ControlPlaneDeviceView, ControlPlanePairingChallengeView, ControlPlanePairingOutcome,
+    ControlPlaneSessionView, ControlPlaneStatusSnapshot, DesktopConfirmPairingInput,
+    DesktopControlPlaneBridge, UpdateDevicePermissionsInput,
+};
 use nexadesk_host_manager::{
     AdaptiveProfileRecommendation, DesktopAudioAuditReport, DesktopStatusSnapshot,
     FailoverDecision, GamingActionResult, GamingTelemetryReport, HostStatusSnapshot,
@@ -201,10 +208,117 @@ async fn set_session_permissions(
     .await
 }
 
+#[tauri::command]
+async fn configure_control_plane(
+    cp: State<'_, DesktopControlPlaneBridge>,
+    config: ControlPlaneConfigInput,
+) -> Result<ControlPlaneStatusSnapshot, BridgeError> {
+    cp.configure(config)
+}
+
+#[tauri::command]
+async fn get_control_plane_status(
+    cp: State<'_, DesktopControlPlaneBridge>,
+    probe_health: Option<bool>,
+) -> Result<ControlPlaneStatusSnapshot, BridgeError> {
+    if probe_health.unwrap_or(false) {
+        cp.check_health().await
+    } else {
+        Ok(cp.status_snapshot())
+    }
+}
+
+#[tauri::command]
+async fn create_control_plane_pairing(
+    cp: State<'_, DesktopControlPlaneBridge>,
+    admin_token: Option<String>,
+    ttl_secs: Option<u64>,
+) -> Result<ControlPlanePairingChallengeView, BridgeError> {
+    cp.create_pairing_challenge(admin_token, ttl_secs).await
+}
+
+#[tauri::command]
+async fn confirm_control_plane_pairing(
+    cp: State<'_, DesktopControlPlaneBridge>,
+    input: DesktopConfirmPairingInput,
+) -> Result<ControlPlanePairingOutcome, BridgeError> {
+    cp.confirm_pairing(input).await
+}
+
+#[tauri::command]
+async fn cancel_control_plane_pairing(
+    cp: State<'_, DesktopControlPlaneBridge>,
+    admin_token: Option<String>,
+    challenge_id: String,
+) -> Result<bool, BridgeError> {
+    cp.cancel_pairing_challenge(admin_token, &challenge_id)
+        .await
+}
+
+#[tauri::command]
+async fn list_control_plane_devices(
+    cp: State<'_, DesktopControlPlaneBridge>,
+    admin_token: Option<String>,
+) -> Result<Vec<ControlPlaneDeviceView>, BridgeError> {
+    cp.list_devices(admin_token).await
+}
+
+#[tauri::command]
+async fn update_control_plane_device_permissions(
+    cp: State<'_, DesktopControlPlaneBridge>,
+    input: UpdateDevicePermissionsInput,
+) -> Result<ControlPlaneDeviceView, BridgeError> {
+    cp.update_device_permissions(input).await
+}
+
+#[tauri::command]
+async fn revoke_control_plane_device(
+    cp: State<'_, DesktopControlPlaneBridge>,
+    admin_token: Option<String>,
+    device_id: String,
+) -> Result<bool, BridgeError> {
+    cp.revoke_device(admin_token, &device_id).await
+}
+
+#[tauri::command]
+async fn get_control_plane_session(
+    cp: State<'_, DesktopControlPlaneBridge>,
+) -> Result<ControlPlaneCurrentSessionView, BridgeError> {
+    cp.get_current_session().await
+}
+
+#[tauri::command]
+async fn reconnect_control_plane_session(
+    cp: State<'_, DesktopControlPlaneBridge>,
+    admin_token: Option<String>,
+    session_id: String,
+    device_id: String,
+) -> Result<ControlPlaneSessionView, BridgeError> {
+    cp.reconnect_session(admin_token, &session_id, &device_id)
+        .await
+}
+
+#[tauri::command]
+async fn disconnect_control_plane_session(
+    cp: State<'_, DesktopControlPlaneBridge>,
+    session_id: Option<String>,
+) -> Result<bool, BridgeError> {
+    cp.disconnect_session(session_id).await
+}
+
+#[tauri::command]
+async fn list_control_plane_audit(
+    cp: State<'_, DesktopControlPlaneBridge>,
+    admin_token: Option<String>,
+) -> Result<Vec<ControlPlaneAuditEventView>, BridgeError> {
+    cp.list_audit_events(admin_token).await
+}
+
 /// Launches the Tauri 2 Windows System Tray + Native Host Control Dashboard.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let bridge = HostManagerBridge::default();
+    let cp_bridge = DesktopControlPlaneBridge::default();
     let exit_ctrl = ExitControlState::default();
 
     let exit_for_setup = exit_ctrl.clone();
@@ -213,6 +327,7 @@ pub fn run() {
 
     tauri::Builder::default()
         .manage(bridge)
+        .manage(cp_bridge)
         .manage(exit_ctrl)
         .setup(move |app| {
             let handles = build_tray(app.handle(), bridge_for_setup.clone(), exit_for_setup)?;
@@ -250,6 +365,18 @@ pub fn run() {
             get_desktop_audio_audit,
             get_virtual_gamepad_status,
             set_session_permissions,
+            configure_control_plane,
+            get_control_plane_status,
+            create_control_plane_pairing,
+            confirm_control_plane_pairing,
+            cancel_control_plane_pairing,
+            list_control_plane_devices,
+            update_control_plane_device_permissions,
+            revoke_control_plane_device,
+            get_control_plane_session,
+            reconnect_control_plane_session,
+            disconnect_control_plane_session,
+            list_control_plane_audit,
         ])
         .run(tauri::generate_context!())
         .expect("error while running NexaDesk desktop application");

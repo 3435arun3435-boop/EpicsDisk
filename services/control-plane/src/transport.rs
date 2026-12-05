@@ -130,6 +130,15 @@ impl ControlPlaneTlsClient {
         self.request_json(Method::GET, path, bearer, None).await
     }
 
+    pub async fn post_json(
+        &mut self,
+        path: &str,
+        bearer: Option<&str>,
+        body: Option<Value>,
+    ) -> Result<Value, ControlPlaneError> {
+        self.request_json(Method::POST, path, bearer, body).await
+    }
+
     pub async fn request_json(
         &mut self,
         method: Method,

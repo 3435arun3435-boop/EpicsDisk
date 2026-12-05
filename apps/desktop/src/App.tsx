@@ -11,10 +11,12 @@ import {
   RefreshCw,
   Settings,
   ShieldAlert,
+  ShieldCheck,
 } from "lucide-react";
 import {
   emergencyDisconnect,
   getCapabilities,
+  getControlPlaneStatus,
   getDesktopAudioAudit,
   getDesktopStatus,
   getGamingStatus,
@@ -33,6 +35,7 @@ import {
   stopGaming,
 } from "./api/nexadeskIpc";
 import { DesktopPage } from "./components/DesktopPage";
+import { ControlPlanePage } from "./components/ControlPlanePage";
 import { DiagnosticsPage } from "./components/DiagnosticsPage";
 import { GamingPage } from "./components/GamingPage";
 import { HardwarePage } from "./components/HardwarePage";
@@ -42,6 +45,7 @@ import { StatusBadge } from "./components/StatusBadge";
 import type {
   AdaptiveProfileRecommendation,
   BridgeError,
+  ControlPlaneStatusSnapshot,
   DesktopAudioAuditReport,
   DesktopStatusSnapshot,
   FailoverDecision,
@@ -67,6 +71,7 @@ const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: React.ReactNode }> = [
   { id: "overview", label: "Overview", icon: <LayoutDashboard size={17} /> },
   { id: "gaming", label: "Gaming", icon: <Gamepad2 size={17} /> },
   { id: "desktop", label: "Desktop", icon: <Monitor size={17} /> },
+  { id: "control_plane", label: "Control Plane", icon: <ShieldCheck size={17} /> },
   { id: "hardware", label: "Hardware", icon: <Cpu size={17} /> },
   { id: "diagnostics", label: "Diagnostics", icon: <Activity size={17} /> },
   { id: "settings", label: "Settings", icon: <Settings size={17} /> },
@@ -94,6 +99,14 @@ export const App: React.FC = () => {
   const [lastActionError, setLastActionError] = useState<BridgeError | null>(null);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(null);
+  const [controlPlaneStatus, setControlPlaneStatus] =
+    useState<ControlPlaneStatusSnapshot | null>(null);
+
+  useEffect(() => {
+    void getControlPlaneStatus(false)
+      .then((s) => setControlPlaneStatus(s))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     document.documentElement.setAttribute("data-theme", theme);
@@ -503,6 +516,13 @@ export const App: React.FC = () => {
               busy={busyAction !== null}
               lastError={lastActionError}
               onUpdatePermissions={(perms) => void handleUpdatePermissions(perms)}
+            />
+          )}
+
+          {activeTab === "control_plane" && (
+            <ControlPlanePage
+              status={controlPlaneStatus}
+              onStatusUpdated={(next) => setControlPlaneStatus(next)}
             />
           )}
 
