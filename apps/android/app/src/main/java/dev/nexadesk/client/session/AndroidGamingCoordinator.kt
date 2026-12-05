@@ -12,6 +12,11 @@ import dev.nexadesk.client.model.SessionEvent
 import dev.nexadesk.client.model.SessionPermissions
 import dev.nexadesk.client.model.SessionStateMachine
 import dev.nexadesk.client.model.StreamQualityConfig
+import dev.nexadesk.client.protocol.ControlPlaneApiClient
+import dev.nexadesk.client.protocol.ControlPlaneConnectionState
+import dev.nexadesk.client.protocol.ControlPlaneDevicePermissions
+import dev.nexadesk.client.protocol.ControlPlaneEndpointConfig
+import dev.nexadesk.client.protocol.ControlPlaneResult
 import dev.nexadesk.client.protocol.GameStreamPairOutcome
 import dev.nexadesk.client.protocol.HostControlOutcome
 import dev.nexadesk.client.protocol.HostProbeOutcome
@@ -48,7 +53,13 @@ data class GamingUiSnapshot(
     val controllers: List<AndroidControllerInfo> = emptyList(),
     val controllerDeadzone: Float = 0.08f,
     val allowPhoneVibrationFallback: Boolean = false,
-    val clientUniqueIdHex: String = ""
+    val clientUniqueIdHex: String = "",
+    val controlPlaneState: ControlPlaneConnectionState = ControlPlaneConnectionState.DISCONNECTED,
+    val controlPlaneServerAddr: String? = null,
+    val controlPlaneSessionId: String? = null,
+    val controlPlanePermissions: ControlPlaneDevicePermissions? = null,
+    val controlPlaneHasToken: Boolean = false,
+    val controlPlaneDiagnostic: String = "Control Plane not configured."
 )
 
 /**
@@ -62,13 +73,17 @@ class AndroidGamingCoordinator(
     private val streamLauncher: GamingStreamLauncher,
     private val streamPollMaxAttempts: Int = 5,
     private val streamPollIntervalMs: Long = 500L,
-    private val revertToReadyOnPollTimeout: Boolean = false
+    private val revertToReadyOnPollTimeout: Boolean = false,
+    private val controlPlaneClient: ControlPlaneApiClient = ControlPlaneApiClient()
 ) {
     private val protocol = SunshineProtocolClient(transport)
     private val stateMachine = SessionStateMachine()
     private val identity: ClientIdentityMaterial = vault.getOrCreateClientIdentity()
     private val lock = Any()
     private var discoveryPreState: ClientSessionState? = null
+    private var cpEndpointConfig: ControlPlaneEndpointConfig? = null
+    private var cpSessionToken: String? = null
+    private var cpActiveSessionId: String? = null
 
     private val initialPrefs = vault.getClientPreferences()
     private var state = GamingUiSnapshot(
@@ -737,5 +752,172 @@ class AndroidGamingCoordinator(
             return reconnectWithBackoff(hostId, maxAttempts = 2, baseDelayMs = 80L)
         }
         return current
+    }
+
+    fun probeControlPlaneHealth(
+        hostIp: String,
+        port: Int,
+        expectedCertSha256Hex: String,
+        allowLoopbackForTests: Boolean = false
+    ): GamingUiSnapshot {
+        val cfg = ControlPlaneEndpointConfig(
+            hostIp = hostIp.trim(),
+            port = port,
+            expectedCertSha256Hex = expectedCertSha256Hex.trim().lowercase(),
+            allowLoopbackForTests = allowLoopbackForTests
+        )
+        return when (val res = controlPlaneClient.healthz(cfg)) {
+            is ControlPlaneResult.Success -> synchronized(lock) {
+                cpEndpointConfig = cfg
+                state = state.copy(
+                    controlPlaneState = controlPlaneClient.connectionState,
+                    controlPlaneServerAddr = "${cfg.hostIp}:${cfg.port}",
+                    controlPlaneDiagnostic = "Control Plane pinned TLS healthy (host=${res.value.hostId}, proto=${res.value.protocolVersion}, proxy=${res.value.streamingProxyEnabled})."
+                )
+                state
+            }
+            is ControlPlaneResult.Failure -> synchronized(lock) {
+                state = state.copy(
+                    controlPlaneState = controlPlaneClient.connectionState,
+                    controlPlaneServerAddr = "${cfg.hostIp}:${cfg.port}",
+                    controlPlaneDiagnostic = "Control Plane probe failed [${res.code}]: ${res.message}"
+                )
+                state
+            }
+        }
+    }
+
+    fun pairWithControlPlaneQr(
+        pairingUri: String,
+        pairingPin: String,
+        port: Int = ControlPlaneEndpointConfig.DEFAULT_CONTROL_PLANE_PORT,
+        deviceName: String = "Moto G34 Android Client",
+        allowLoopbackForTests: Boolean = false
+    ): GamingUiSnapshot {
+        val qr = ControlPlaneApiClient.parseQrPairingUri(pairingUri)
+            ?: return synchronized(lock) {
+                state = state.copy(
+                    controlPlaneState = ControlPlaneConnectionState.FAILED,
+                    controlPlaneDiagnostic = "Invalid or secret-bearing Control Plane QR pairing URI."
+                )
+                state
+            }
+        val cfg = ControlPlaneEndpointConfig(
+            hostIp = qr.lanIp,
+            port = port,
+            expectedCertSha256Hex = qr.hostFingerprintSha256,
+            allowLoopbackForTests = allowLoopbackForTests
+        )
+        val deviceId = "android-${identity.uniqueIdHex}"
+        return when (val res = controlPlaneClient.confirmPairing(
+            config = cfg,
+            qr = qr,
+            pairingPin = pairingPin,
+            deviceId = deviceId,
+            deviceName = deviceName,
+            engineMode = "gaming",
+            deviceType = "android"
+        )) {
+            is ControlPlaneResult.Success -> synchronized(lock) {
+                cpEndpointConfig = cfg
+                cpSessionToken = res.value.sessionToken
+                cpActiveSessionId = res.value.session.sessionId
+                state = state.copy(
+                    controlPlaneState = controlPlaneClient.connectionState,
+                    controlPlaneServerAddr = "${cfg.hostIp}:${cfg.port}",
+                    controlPlaneSessionId = res.value.session.sessionId,
+                    controlPlanePermissions = res.value.device.permissions,
+                    controlPlaneHasToken = true,
+                    controlPlaneDiagnostic = "Paired Control Plane session '${res.value.session.sessionId}' (files=${res.value.device.permissions.files}, clipboard=${res.value.device.permissions.clipboard}, proxied=${res.value.streamingEngineProxied})."
+                )
+                state
+            }
+            is ControlPlaneResult.Failure -> synchronized(lock) {
+                state = state.copy(
+                    controlPlaneState = controlPlaneClient.connectionState,
+                    controlPlaneServerAddr = "${cfg.hostIp}:${cfg.port}",
+                    controlPlaneDiagnostic = "Control Plane pairing failed [${res.code}]: ${res.message}"
+                )
+                state
+            }
+        }
+    }
+
+    fun refreshControlPlaneSession(): GamingUiSnapshot {
+        val (cfg, tok) = synchronized(lock) { cpEndpointConfig to cpSessionToken }
+        if (cfg == null || tok.isNullOrBlank()) {
+            return synchronized(lock) {
+                state = state.copy(controlPlaneDiagnostic = "Pair with Control Plane first before verifying session.")
+                state
+            }
+        }
+        return when (val res = controlPlaneClient.getCurrentSession(cfg, tok)) {
+            is ControlPlaneResult.Success -> synchronized(lock) {
+                if (res.value.device.revoked) {
+                    cpSessionToken = null
+                    cpActiveSessionId = null
+                    state = state.copy(
+                        controlPlaneState = ControlPlaneConnectionState.DISCONNECTED,
+                        controlPlaneSessionId = null,
+                        controlPlaneHasToken = false,
+                        controlPlaneDiagnostic = "Device revoked on Control Plane host; session cleared."
+                    )
+                } else {
+                    state = state.copy(
+                        controlPlaneState = controlPlaneClient.connectionState,
+                        controlPlaneSessionId = res.value.session.sessionId,
+                        controlPlanePermissions = res.value.device.permissions,
+                        controlPlaneHasToken = true,
+                        controlPlaneDiagnostic = "Control Plane session '${res.value.session.sessionId}' state=${res.value.session.state}."
+                    )
+                }
+                state
+            }
+            is ControlPlaneResult.Failure -> synchronized(lock) {
+                if (res.isAuthError) {
+                    cpSessionToken = null
+                    cpActiveSessionId = null
+                }
+                state = state.copy(
+                    controlPlaneState = controlPlaneClient.connectionState,
+                    controlPlaneSessionId = cpActiveSessionId,
+                    controlPlaneHasToken = cpSessionToken != null,
+                    controlPlaneDiagnostic = "Control Plane session rejected [${res.code}]: ${res.message}"
+                )
+                state
+            }
+        }
+    }
+
+    fun disconnectControlPlaneSession(): GamingUiSnapshot {
+        val (cfg, sid, tok) = synchronized(lock) { Triple(cpEndpointConfig, cpActiveSessionId, cpSessionToken) }
+        if (cfg == null || sid.isNullOrBlank() || tok.isNullOrBlank()) {
+            return synchronized(lock) {
+                cpSessionToken = null
+                cpActiveSessionId = null
+                state = state.copy(
+                    controlPlaneState = ControlPlaneConnectionState.DISCONNECTED,
+                    controlPlaneSessionId = null,
+                    controlPlaneHasToken = false,
+                    controlPlaneDiagnostic = "Control Plane session disconnected."
+                )
+                state
+            }
+        }
+        val res = controlPlaneClient.disconnectSession(cfg, sid, tok)
+        return synchronized(lock) {
+            cpSessionToken = null
+            cpActiveSessionId = null
+            state = state.copy(
+                controlPlaneState = ControlPlaneConnectionState.DISCONNECTED,
+                controlPlaneSessionId = null,
+                controlPlaneHasToken = false,
+                controlPlaneDiagnostic = when (res) {
+                    is ControlPlaneResult.Success -> "Control Plane session '$sid' disconnected cleanly."
+                    is ControlPlaneResult.Failure -> "Local token cleared; host disconnect returned [${res.code}]: ${res.message}"
+                }
+            )
+            state
+        }
     }
 }

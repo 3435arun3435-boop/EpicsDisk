@@ -91,11 +91,17 @@ fun NexaDeskClientApp(
     onTestControllerHaptic: (AndroidControllerInfo?) -> Unit,
     touchController: DesktopTouchController,
     lastInputTrace: String,
-    lastHapticStatus: String
+    lastHapticStatus: String,
+    onPairControlPlaneQr: (String, String, Int) -> Unit = { _, _, _ -> },
+    onVerifyControlPlaneSession: () -> Unit = {},
+    onDisconnectControlPlaneSession: () -> Unit = {}
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var manualIp by remember { mutableStateOf("") }
     var manualError by remember { mutableStateOf<String?>(null) }
+    var cpQrUri by remember { mutableStateOf("") }
+    var cpPin by remember { mutableStateOf("") }
+    var cpPortText by remember { mutableStateOf("47995") }
     var pointerMode by remember { mutableStateOf(touchController.mode) }
     val deadzone = snapshot.controllerDeadzone
 
@@ -213,6 +219,60 @@ fun NexaDeskClientApp(
                                 modifier = Modifier.fillMaxWidth().testTag("manual_ip_probe_button")
                             ) {
                                 Text("Validate & Probe /serverinfo")
+                            }
+                        }
+                    }
+
+                    Card(modifier = Modifier.fillMaxWidth().testTag("control_plane_card")) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Control Plane TLS (Pinned Phase 6/7)", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "CP State: ${snapshot.controlPlaneState.name}" +
+                                    (snapshot.controlPlaneServerAddr?.let { " | $it" } ?: ""),
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.testTag("cp_status_text")
+                            )
+                            Text(snapshot.controlPlaneDiagnostic, style = MaterialTheme.typography.bodySmall)
+                            OutlinedTextField(
+                                value = cpQrUri,
+                                onValueChange = { cpQrUri = it },
+                                label = { Text("nexadesk-pair://v1 URI") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = cpPin,
+                                    onValueChange = { cpPin = it },
+                                    label = { Text("Pairing PIN") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                OutlinedTextField(
+                                    value = cpPortText,
+                                    onValueChange = { cpPortText = it },
+                                    label = { Text("TLS Port") },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(0.6f)
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    enabled = cpQrUri.isNotBlank() && cpPin.isNotBlank(),
+                                    onClick = {
+                                        val parsedPort = cpPortText.trim().toIntOrNull() ?: 47995
+                                        onPairControlPlaneQr(cpQrUri.trim(), cpPin.trim(), parsedPort)
+                                        cpPin = ""
+                                    }
+                                ) { Text("Pair CP") }
+                                OutlinedButton(
+                                    enabled = snapshot.controlPlaneHasToken,
+                                    onClick = onVerifyControlPlaneSession
+                                ) { Text("Verify") }
+                                OutlinedButton(
+                                    enabled = snapshot.controlPlaneHasToken,
+                                    onClick = onDisconnectControlPlaneSession
+                                ) { Text("Disconnect CP") }
                             }
                         }
                     }

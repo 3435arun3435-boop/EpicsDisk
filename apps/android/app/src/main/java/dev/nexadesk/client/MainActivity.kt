@@ -217,7 +217,16 @@ class MainActivity : ComponentActivity() {
                     },
                     touchController = touchController,
                     lastInputTrace = inputTrace,
-                    lastHapticStatus = hapticTrace
+                    lastHapticStatus = hapticTrace,
+                    onPairControlPlaneQr = { uri, pin, port ->
+                        runBackground { coordinator.pairWithControlPlaneQr(uri, pin, port) }
+                    },
+                    onVerifyControlPlaneSession = {
+                        runBackground { coordinator.refreshControlPlaneSession() }
+                    },
+                    onDisconnectControlPlaneSession = {
+                        runBackground { coordinator.disconnectControlPlaneSession() }
+                    }
                 )
             }
         }
