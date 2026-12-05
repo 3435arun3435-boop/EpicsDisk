@@ -2109,11 +2109,15 @@ dependencies = [
 name = "nexadesk-desktop"
 version = "0.1.0"
 dependencies = [
+ "nexadesk-client-core",
+ "nexadesk-control-plane",
  "nexadesk-host-manager",
+ "rcgen",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
+ "tokio",
  "windows-sys 0.59.0",
 ]
 

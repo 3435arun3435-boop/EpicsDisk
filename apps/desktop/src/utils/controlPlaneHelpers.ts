@@ -29,7 +29,7 @@ export function parsePairingUriPreview(uri: string): PairingUriPreview | null {
     const params = new URLSearchParams(query);
     const hostId = params.get("host_id") ?? "";
     const hostName = params.get("host_name") ?? "";
-    const lanIp = params.get("lan_ip") ?? "";
+    const lanIp = params.get("ip") ?? params.get("lan_ip") ?? "";
     const challengeId = params.get("challenge_id") ?? "";
     const fp = params.get("fp") ?? params.get("host_fp") ?? "";
     if (!hostId || !challengeId || !fp) return null;
