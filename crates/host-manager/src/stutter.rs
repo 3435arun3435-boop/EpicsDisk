@@ -360,6 +360,22 @@ pub fn classify_session_stutter_events(
                 before_after: None,
             });
         }
+        if diag.ping_timeout_disconnect_count > 0 {
+            events.push(StutterEvent {
+                timestamp_epoch_ms: ts,
+                cause: StutterCause::NetworkPacketLoss,
+                confidence: ConfidenceLevel::High,
+                observed_metric: format!(
+                    "ping_timeout_disconnect_count={}, wsasend_einval_10022_count={}",
+                    diag.ping_timeout_disconnect_count, diag.wsasend_einval_count
+                ),
+                recommended_correction:
+                    "Sunshine aborted the client session due to Ping Timeout; eliminate competing dual 0.0.0.0/0 routes (USB RNDIS + Wi-Fi) or reduce 2.4 GHz congestion."
+                        .to_string(),
+                correction_applied: false,
+                before_after: None,
+            });
+        }
     }
 
     // 6. Explicit Unknown / InsufficientData fallback when degraded stream or missing telemetry has no trigger

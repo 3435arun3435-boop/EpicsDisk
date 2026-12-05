@@ -150,6 +150,11 @@ if (-not $ClientIp -and -not $SkipHardwareProbes) {
     } catch { }
 }
 $adbConnected = ($clientIpSource -match '^adb-')
+if (-not $adbConnected -and -not $SkipHardwareProbes) {
+    try {
+        $adbConnected = Test-NexaDeskAdbConnected
+    } catch { }
+}
 $clientTelemetry = New-NexaDeskClientTelemetryState -AdbConnected $adbConnected -Reason $(if ($adbConnected) { 'MOONLIGHT_OVERLAY_NOT_ATTACHED' } else { 'ADB_NOT_CONNECTED' })
 
 $runStamp = (Get-Date).ToString('yyyyMMdd-HHmmss')
@@ -160,6 +165,7 @@ $stopFlagFile = Join-Path $reportDir 'soak-stop.flag'
 $csvPath = Join-Path $reportDir 'samples.csv'
 $eventsJsonPath = Join-Path $reportDir 'stutter_events.json'
 $summaryJsonPath = Join-Path $reportDir 'summary.json'
+$summaryCheckpointPath = Join-Path $reportDir 'summary_checkpoint.json'
 
 @{
     pid            = $PID
@@ -214,7 +220,9 @@ $maxSampleGapMs = 0.0
 $totalNvencTimeouts = 0
 $totalEncoderRestarts = 0
 $totalClientDisconnects = 0
+$totalPingTimeoutsLog = 0
 $totalWsaEnobufs = 0
+$totalWsa10022 = 0
 $maxObservedSessions = 0
 $totalHdr4125 = 0
 $effectiveCandidates = if ($GameCandidates.Count -gt 0) { $GameCandidates } else { $script:NexaDeskDefaultGameCandidates }
@@ -244,6 +252,23 @@ $latestWifiSsid = ''
 $latestWifiProto = ''
 $latestLanStatus = $null
 $latestMemCompMb = 0.0
+$wifiBand = ''; $wifiMbps = ''; $wifiSig = ''
+
+if (-not $SkipHardwareProbes) {
+    try {
+        $latestLanStatus = Get-NexaDeskLanStatus
+        $initTransport = Resolve-NexaDeskActiveTransport -LanStatus $latestLanStatus -ClientIp $ClientIp
+        $latestAdapterName = $initTransport.AdapterName
+        $latestConnectionType = $initTransport.ConnectionType
+        $latestEthernetStatus = $initTransport.EthernetStatus
+        if ($latestLanStatus -and $latestLanStatus.WifiDetails) {
+            $latestWifiSsid = [string]$latestLanStatus.WifiDetails.SSID
+            $latestWifiProto = [string]$latestLanStatus.WifiDetails.RadioType
+            if ($latestLanStatus.WifiDetails.Band) { $wifiBand = [string]$latestLanStatus.WifiDetails.Band }
+            if ($latestLanStatus.WifiDetails.LinkRateMbps) { $wifiMbps = [string]$latestLanStatus.WifiDetails.LinkRateMbps }
+        }
+    } catch { }
+}
 
 $sunExeInfo = if ($SkipHardwareProbes) { [pscustomobject]@{ Found = $false; Path = $null; Directory = $null } } else { Find-NexaDeskSunshine }
 $startTime = Get-Date
@@ -411,11 +436,10 @@ try {
                     $totalHdr4125 += $hdr4125Delta
                     if ($probeOut.LanStatus) {
                         $latestLanStatus = $probeOut.LanStatus
-                        $latestEthernetStatus = if ($latestLanStatus.EthernetUp) { 'Up' } elseif ($latestLanStatus.HasEthernetAdapter) { 'Disconnected' } else { 'NotPresent' }
-                        if ($latestLanStatus.Primary) {
-                            $latestAdapterName = [string]$latestLanStatus.Primary.Description
-                            $latestConnectionType = if ($latestLanStatus.Primary.IsWifi) { 'Wi-Fi' } elseif ($latestLanStatus.Primary.IsUsbRndis) { 'USB-RNDIS' } else { 'Ethernet' }
-                        }
+                        $activeTransport = Resolve-NexaDeskActiveTransport -LanStatus $latestLanStatus -ClientIp $ClientIp
+                        $latestAdapterName = $activeTransport.AdapterName
+                        $latestConnectionType = $activeTransport.ConnectionType
+                        $latestEthernetStatus = $activeTransport.EthernetStatus
                         if ($latestLanStatus.WifiDetails) {
                             $latestWifiSsid = [string]$latestLanStatus.WifiDetails.SSID
                             $latestWifiProto = [string]$latestLanStatus.WifiDetails.RadioType
@@ -490,7 +514,7 @@ try {
         }
 
         # 7. Read-only tail of Sunshine log anomalies + encoder restarts + client disconnects
-        $nvTimeoutDelta = 0; $wsa10055Delta = 0; $encoderRestartsDelta = 0; $disconnectsDelta = 0
+        $nvTimeoutDelta = 0; $wsa10055Delta = 0; $wsa10022Delta = 0; $pingTimeoutLogDelta = 0; $encoderRestartsDelta = 0; $disconnectsDelta = 0
         $activeSess = if ($sunUdpActive) { 1 } else { 0 }
         if ($sunUdpActive -and $maxObservedSessions -lt 1) { $maxObservedSessions = 1 }
         if ($SunshineLogPath -and (Test-Path $SunshineLogPath -PathType Leaf)) {
@@ -509,7 +533,9 @@ try {
                         if ($l -match 'NvEnc: frame .* encode wait timeout') { $nvTimeoutDelta++; $sawTimeoutInChunk = $true }
                         if ($l -match 'Starting async encoder teardown' -or ($sawTimeoutInChunk -and $l -match 'Info: Creating encoder')) { $encoderRestartsDelta++ }
                         if ($l -match 'CLIENT DISCONNECTED') { $disconnectsDelta++ }
+                        if ($l -match ':\s*Ping Timeout') { $pingTimeoutLogDelta++ }
                         if ($l -match 'WSASendMsg\(\) failed: 10055') { $wsa10055Delta++ }
+                        if ($l -match 'WSASendMsg\(\) failed: 10022') { $wsa10022Delta++ }
                         if ($l -match '\[active sessions:\s*(\d+)\]') {
                             $cnt = [int]$Matches[1]
                             $activeSess = $cnt
@@ -519,13 +545,21 @@ try {
                     $totalNvencTimeouts += $nvTimeoutDelta
                     $totalEncoderRestarts += $encoderRestartsDelta
                     $totalClientDisconnects += $disconnectsDelta
+                    $totalPingTimeoutsLog += $pingTimeoutLogDelta
                     $totalWsaEnobufs += $wsa10055Delta
+                    $totalWsa10022 += $wsa10022Delta
                 }
             } catch { }
             finally {
                 if ($sr) { $sr.Dispose() }
                 if ($fs) { $fs.Dispose() }
             }
+        }
+
+        if ($pingTimeoutLogDelta -gt 0) {
+            [void](Add-NexaDeskStutterWithCooldown -Tracker $stutterTracker -Timestamp $now -Cause 'NETWORK_PACKET_LOSS' -Confidence 'HIGH' `
+                -Observed "sunshine_ping_timeout_delta=$pingTimeoutLogDelta, wsasend_10022_delta=$wsa10022Delta" `
+                -Recommendation 'Sunshine dropped client with Ping Timeout; avoid competing dual 0.0.0.0/0 routes (USB RNDIS + Wi-Fi) or 2.4 GHz congestion.')
         }
 
         # 8. Event classification (acute spikes recorded immediately; sustained thresholds deduplicated via 30s cooldown)
@@ -627,6 +661,28 @@ try {
         )
         $csvLine = ($csvFields | ForEach-Object { Format-NexaDeskCsvField -Value $_ }) -join ','
         [void](Write-NexaDeskCsvLineSafe -Writer $csvWriter -Line $csvLine)
+
+        # Write a recovery checkpoint every 60 samples so an unexpected OS reset preserves recent aggregates.
+        if (($samples.Count % 60) -eq 0) {
+            try {
+                [ordered]@{
+                    schemaVersion            = 'nexadesk.soak.checkpoint.v1'
+                    updatedAtUtc             = $nowUtc
+                    elapsedSec               = $elapsed
+                    sampleCount              = $samples.Count
+                    stutterEventCount        = $stutters.Count
+                    clientIpProbe            = $ClientIp
+                    adapterName              = $latestAdapterName
+                    connectionType           = $latestConnectionType
+                    nvencEncodeTimeoutsDelta = $totalNvencTimeouts
+                    pingTimeoutsLogDelta     = $totalPingTimeoutsLog
+                    clientDisconnectsDelta   = $totalClientDisconnects
+                    wsasendEnobufsDelta      = $totalWsaEnobufs
+                    wsasend10022Delta        = $totalWsa10022
+                    pingTimeoutsCount        = $pingFailCount
+                } | ConvertTo-Json -Depth 4 | Set-Content -Path $summaryCheckpointPath -Encoding UTF8
+            } catch { }
+        }
 
         $nextSlotTargetMs = [double]($tickMeta.SlotIndex + 1L) * $scheduler.IntervalMs
         if ($nextSlotTargetMs -ge $targetDurationMs) {
@@ -738,7 +794,9 @@ try {
             nvencEncodeTimeoutsDelta = $totalNvencTimeouts
             encoderRestartsDelta     = $totalEncoderRestarts
             clientDisconnectsDelta   = $totalClientDisconnects
+            pingTimeoutsLogDelta     = $totalPingTimeoutsLog
             wsasendEnobufsDelta      = $totalWsaEnobufs
+            wsasend10022Delta        = $totalWsa10022
             maxConcurrentSessions    = $maxObservedSessions
             displayHdr4125Events     = $totalHdr4125
         }

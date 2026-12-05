@@ -296,6 +296,8 @@ pub struct SunshineStreamDiagnostics {
     pub encoder_recreate_count: u32,
     pub wsasend_enobufs_count: u32,
     pub wsasend_einval_count: u32,
+    #[serde(default)]
+    pub ping_timeout_disconnect_count: u32,
     pub max_concurrent_sessions: u32,
     pub dual_controller_warning_count: u32,
     pub hdr_capture_format_detected: bool,
@@ -335,6 +337,10 @@ pub fn parse_sunshine_log_diagnostics(log_text: &str) -> SunshineStreamDiagnosti
         }
         if trimmed.contains("WSASendMsg() failed: 10022") {
             diag.wsasend_einval_count = diag.wsasend_einval_count.saturating_add(1);
+        }
+        if trimmed.contains(": Ping Timeout") {
+            diag.ping_timeout_disconnect_count =
+                diag.ping_timeout_disconnect_count.saturating_add(1);
         }
         if trimmed.contains("ControllerNumber already allocated") {
             diag.dual_controller_warning_count =

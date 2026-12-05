@@ -43,6 +43,9 @@ if (-not $lan.HasLan) {
     if ($lan.HasDualUsbRndis) {
         $recommendations.Add('USB tethering (RNDIS) and Wi-Fi are both active; Moonlight may prefer USB RNDIS IP unless tested over Wi-Fi alone.')
     }
+    if ($lan.PSObject.Properties['DualDefaultRoutesWarning'] -and $lan.DualDefaultRoutesWarning) {
+        $recommendations.Add('Multiple competing IPv4 0.0.0.0/0 default routes detected (for example USB RNDIS + Wi-Fi); prefer one active client link during gaming to prevent Ping Timeout drops.')
+    }
     if ($lan.WifiDetails -and $lan.WifiDetails.Band -match '2\.4' -and ([double]$lan.WifiDetails.LinkRateMbps -le 75)) {
         $recommendations.Add("Wi-Fi is 2.4 GHz ($($lan.WifiDetails.LinkRateMbps) Mbps PHY); keep Moonlight at 1080p, 8-10 Mbps, Balanced pacing, Audio FX ON, HDR OFF.")
     }

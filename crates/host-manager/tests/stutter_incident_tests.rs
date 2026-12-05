@@ -368,3 +368,27 @@ fn classifies_single_client_hdr_nvenc_burst_and_android_audio_thermal_evidence()
             || thermal_ev.observed_metric.contains("client_skin_temp_c=")
     );
 }
+
+#[test]
+fn parses_sunshine_ping_timeout_disconnects_and_classifies_network_packet_loss() {
+    let log_sample = "\
+[2026-12-05 05:51:04.100]: Info: CLIENT CONNECTED
+[2026-12-05 05:51:04.200]: Warning: WSASendMsg() failed: 10022
+[2026-12-05 05:51:35.500]: Info: moonlight (10.179.80.12): Ping Timeout
+[2026-12-05 05:51:35.501]: Info: CLIENT DISCONNECTED
+";
+    let diag = parse_sunshine_log_diagnostics(log_sample);
+    assert_eq!(diag.wsasend_einval_count, 1);
+    assert_eq!(diag.ping_timeout_disconnect_count, 1);
+
+    let host = base_host(1_796_440_000_000);
+    let events = classify_session_stutter_events(&host, None, None, Some(&diag));
+    let loss_ev = events
+        .iter()
+        .find(|e| e.cause == StutterCause::NetworkPacketLoss)
+        .expect("Sunshine Ping Timeout must classify NetworkPacketLoss");
+    assert_eq!(loss_ev.confidence, ConfidenceLevel::High);
+    assert!(loss_ev
+        .observed_metric
+        .contains("ping_timeout_disconnect_count=1"));
+}

@@ -260,5 +260,34 @@ Describe 'NexaDesk Gaming Soak Collector and Diagnostics' {
             Assert-NexaCondition ($net.observedAdapter.ethernetStatus -eq 'Disconnected') 'Detects disconnected Gigabit Ethernet'
             Assert-NexaCondition ($net.profiles[2].status -match 'UNAVAILABLE_HARDWARE') 'Refuses to claim 5 GHz tested on 802.11n adapter'
         }
+
+        It '20. Discovers ADB rndis0 USB-tethered IP when PreferRndis is set and maps active transport by client subnet' {
+            $devLines = @('List of devices attached', 'ZA222JHFMZ device usb:1-1 product:fogos model:moto_g34_5G transport_id:4')
+            $ipLines = @(
+                '21: rndis0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc pfifo_fast state UP',
+                '    inet 10.163.36.27/24 brd 10.163.36.255 scope global rndis0',
+                '22: wlan0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc mq state UP',
+                '    inet 10.179.80.12/24 brd 10.179.80.255 scope global wlan0'
+            )
+            $rndisRes = Resolve-NexaDeskAdbIpFromLines -DevicesOutput $devLines -IpCommandOutput $ipLines -PreferRndis
+            Assert-NexaCondition ($rndisRes.ClientIp -eq '10.163.36.27' -and $rndisRes.Source -eq 'adb-rndis-autodiscovered') "Expected rndis0 IP, got $($rndisRes.ClientIp) ($($rndisRes.Source))"
+            $wlanRes = Resolve-NexaDeskAdbIpFromLines -DevicesOutput $devLines -IpCommandOutput $ipLines
+            Assert-NexaCondition ($wlanRes.ClientIp -eq '10.179.80.12' -and $wlanRes.Source -eq 'adb-wlan0-autodiscovered') "Expected wlan0 IP without PreferRndis, got $($wlanRes.ClientIp)"
+
+            $lanMock = [pscustomobject]@{
+                HasLan = $true
+                EthernetUp = $false
+                HasEthernetAdapter = $true
+                Primary = [pscustomobject]@{ Description = 'Realtek RTL8188ETV'; IPAddress = '10.179.80.30'; IsWifi = $true; IsUsbRndis = $false }
+                AllLanInterfaces = @(
+                    [pscustomobject]@{ Description = 'Realtek RTL8188ETV'; IPAddress = '10.179.80.30'; IsWifi = $true; IsUsbRndis = $false },
+                    [pscustomobject]@{ Description = 'Remote NDIS Compatible Device #3'; IPAddress = '10.163.36.196'; IsWifi = $false; IsUsbRndis = $true }
+                )
+            }
+            $trRndis = Resolve-NexaDeskActiveTransport -LanStatus $lanMock -ClientIp '10.163.36.27'
+            Assert-NexaCondition ($trRndis.ConnectionType -eq 'USB-RNDIS' -and $trRndis.AdapterName -match 'Remote NDIS') 'Matches USB-RNDIS adapter when probing RNDIS client IP'
+            $trWifi = Resolve-NexaDeskActiveTransport -LanStatus $lanMock -ClientIp '10.179.80.12'
+            Assert-NexaCondition ($trWifi.ConnectionType -eq 'Wi-Fi' -and $trWifi.AdapterName -match 'RTL8188ETV') 'Matches Wi-Fi adapter when probing Wi-Fi client IP'
+        }
     }
 }

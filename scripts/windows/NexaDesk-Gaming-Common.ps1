@@ -195,9 +195,11 @@ function Get-NexaDeskLanStatus {
         }
     } catch { }
 
-    # Detect active VPN default routes that could capture local or Internet paths unexpectedly.
-    $vpnRoutes = @(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue |
-        Where-Object { $_.InterfaceAlias -match 'VPN|WireGuard|Tailscale|ZeroTier|TAP|TUN|Proton|Nord|Express|OpenVPN' })
+    # Detect active VPN default routes that could capture local or Internet paths unexpectedly,
+    # and detect competing 0.0.0.0/0 default routes (e.g. USB RNDIS + Wi-Fi metric 0 tie).
+    $allDefaultRoutes = @(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue)
+    $vpnRoutes = @($allDefaultRoutes | Where-Object { $_.InterfaceAlias -match 'VPN|WireGuard|Tailscale|ZeroTier|TAP|TUN|Proton|Nord|Express|OpenVPN' })
+    $lanDefaultRoutes = @($allDefaultRoutes | Where-Object { $_.InterfaceAlias -notmatch 'VPN|WireGuard|Tailscale|ZeroTier|TAP|TUN|Proton|Nord|Express|OpenVPN|Loopback' })
 
     # Check Windows Firewall rules for Sunshine.
     $sunRules = @(Get-NetFirewallRule -ErrorAction SilentlyContinue | Where-Object {
@@ -207,16 +209,17 @@ function Get-NexaDeskLanStatus {
     $hasPublicAllowRule = [bool]($sunRules | Where-Object { $_.Profile -match 'Public' -and $_.Action -eq 'Allow' })
 
     return [pscustomobject]@{
-        HasLan             = [bool]($null -ne $primary)
-        Primary            = $primary
-        AllLanInterfaces   = @($ordered)
-        WifiDetails        = $wifiDetails
-        HasEthernetAdapter = [bool](Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceDescription -match 'Ethernet|GbE|PCIe.*Network|LAN' -and $_.InterfaceDescription -notmatch 'Virtual|Loopback|WAN|Bluetooth|Remote NDIS' })
-        EthernetUp         = [bool]($ordered | Where-Object { -not $_.IsWifi -and -not $_.IsUsbRndis })
-        HasDualUsbRndis    = [bool](($ordered | Where-Object { $_.IsUsbRndis }) -and ($ordered | Where-Object { -not $_.IsUsbRndis }))
-        VpnWarning         = [bool]($vpnRoutes.Count -gt 0)
-        HasPrivateFirewall = $hasPrivateRule
-        HasPublicFirewall  = $hasPublicAllowRule
+        HasLan                   = [bool]($null -ne $primary)
+        Primary                  = $primary
+        AllLanInterfaces         = @($ordered)
+        WifiDetails              = $wifiDetails
+        HasEthernetAdapter       = [bool](Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { $_.InterfaceDescription -match 'Ethernet|GbE|PCIe.*Network|LAN' -and $_.InterfaceDescription -notmatch 'Virtual|Loopback|WAN|Bluetooth|Remote NDIS' })
+        EthernetUp               = [bool]($ordered | Where-Object { -not $_.IsWifi -and -not $_.IsUsbRndis })
+        HasDualUsbRndis          = [bool](($ordered | Where-Object { $_.IsUsbRndis }) -and ($ordered | Where-Object { -not $_.IsUsbRndis }))
+        DualDefaultRoutesWarning = [bool]($lanDefaultRoutes.Count -ge 2)
+        VpnWarning               = [bool]($vpnRoutes.Count -gt 0)
+        HasPrivateFirewall       = $hasPrivateRule
+        HasPublicFirewall        = $hasPublicAllowRule
     }
 }
 
@@ -479,7 +482,8 @@ function Parse-AdbDevicesLines {
 function Resolve-NexaDeskAdbIpFromLines {
     param(
         [string[]]$DevicesOutput = @(),
-        [string[]]$IpCommandOutput = @()
+        [string[]]$IpCommandOutput = @(),
+        [switch]$PreferRndis
     )
     $authorized = @(Parse-AdbDevicesLines -Lines $DevicesOutput | Where-Object { $_.Authorized })
     if ($authorized.Count -eq 0) {
@@ -494,37 +498,131 @@ function Resolve-NexaDeskAdbIpFromLines {
         }
     }
     $targetSerial = $authorized[0].Serial
+    $currentIface = ''
+    $rndisCandidate = ''
+    $wlanCandidate = ''
+    $genericCandidate = ''
+    $routeCandidate = ''
+
     foreach ($line in $IpCommandOutput) {
+        if ($line -match '^\d+:\s+([^:\s@]+)') {
+            $currentIface = $Matches[1].Trim()
+        }
         if ($line -match 'inet\s+(\d+\.\d+\.\d+\.\d+)/') {
             $cand = $Matches[1]
             if ($cand -ne '127.0.0.1' -and (Test-PrivateIPv4 -Ip $cand)) {
-                return [pscustomobject]@{ ClientIp = $cand; Source = 'adb-wlan0-autodiscovered'; Serial = $targetSerial }
+                if ($currentIface -match '^(rndis|usb)' -or $line -match '\brndis\d*\b') {
+                    if (-not $rndisCandidate) { $rndisCandidate = $cand }
+                } elseif ($currentIface -match '^wlan') {
+                    if (-not $wlanCandidate) { $wlanCandidate = $cand }
+                } elseif (-not $genericCandidate) {
+                    $genericCandidate = $cand
+                }
             }
         }
         if ($line -match '\bsrc\s+(\d+\.\d+\.\d+\.\d+)\b') {
             $cand = $Matches[1]
-            if ($cand -ne '127.0.0.1' -and (Test-PrivateIPv4 -Ip $cand)) {
-                return [pscustomobject]@{ ClientIp = $cand; Source = 'adb-route-autodiscovered'; Serial = $targetSerial }
+            if ($cand -ne '127.0.0.1' -and (Test-PrivateIPv4 -Ip $cand) -and -not $routeCandidate) {
+                $routeCandidate = $cand
             }
         }
+    }
+
+    if ($PreferRndis -and $rndisCandidate) {
+        return [pscustomobject]@{ ClientIp = $rndisCandidate; Source = 'adb-rndis-autodiscovered'; Serial = $targetSerial }
+    }
+    if ($wlanCandidate) {
+        return [pscustomobject]@{ ClientIp = $wlanCandidate; Source = 'adb-wlan0-autodiscovered'; Serial = $targetSerial }
+    }
+    if ($genericCandidate) {
+        return [pscustomobject]@{ ClientIp = $genericCandidate; Source = 'adb-wlan0-autodiscovered'; Serial = $targetSerial }
+    }
+    if ($rndisCandidate) {
+        return [pscustomobject]@{ ClientIp = $rndisCandidate; Source = 'adb-rndis-autodiscovered'; Serial = $targetSerial }
+    }
+    if ($routeCandidate) {
+        return [pscustomobject]@{ ClientIp = $routeCandidate; Source = 'adb-route-autodiscovered'; Serial = $targetSerial }
     }
     return [pscustomobject]@{ ClientIp = ''; Source = 'none'; Serial = $targetSerial }
 }
 
-function Get-NexaDeskAdbClientIp {
+function Test-NexaDeskAdbConnected {
     param([string]$AdbExePath = '')
+    $adb = if ($AdbExePath) { $AdbExePath } else { Resolve-NexaDeskAdbPath }
+    if (-not $adb -or -not (Test-Path $adb -PathType Leaf)) {
+        return $false
+    }
+    try {
+        $devCap = Invoke-NativeCapture -ExePath $adb -ArgList @('devices', '-l')
+        $authorized = @(Parse-AdbDevicesLines -Lines $devCap.Lines | Where-Object { $_.Authorized })
+        return ($authorized.Count -gt 0)
+    } catch {
+        return $false
+    }
+}
+
+function Resolve-NexaDeskActiveTransport {
+    param(
+        $LanStatus = $null,
+        [string]$ClientIp = ''
+    )
+    if ($null -eq $LanStatus) {
+        return [pscustomobject]@{ AdapterName = ''; ConnectionType = 'Unknown'; EthernetStatus = 'NotChecked' }
+    }
+    $ethStatus = if ($LanStatus.EthernetUp) { 'Up' } elseif ($LanStatus.HasEthernetAdapter) { 'Disconnected' } else { 'NotPresent' }
+    $selected = $LanStatus.Primary
+
+    if ($ClientIp -and $ClientIp -ne '127.0.0.1' -and $LanStatus.AllLanInterfaces) {
+        $clientOctets = $ClientIp.Split('.')
+        if ($clientOctets.Count -eq 4) {
+            $clientPrefix24 = "$($clientOctets[0]).$($clientOctets[1]).$($clientOctets[2])."
+            foreach ($iface in @($LanStatus.AllLanInterfaces)) {
+                if ($iface.IPAddress -and $iface.IPAddress.StartsWith($clientPrefix24)) {
+                    $selected = $iface
+                    break
+                }
+            }
+        }
+    }
+
+    if (-not $selected) {
+        return [pscustomobject]@{ AdapterName = ''; ConnectionType = 'Unknown'; EthernetStatus = $ethStatus }
+    }
+    $connType = if ($selected.IsUsbRndis) { 'USB-RNDIS' } elseif ($selected.IsWifi) { 'Wi-Fi' } else { 'Ethernet' }
+    return [pscustomobject]@{
+        AdapterName    = [string]$selected.Description
+        ConnectionType = $connType
+        EthernetStatus = $ethStatus
+    }
+}
+
+function Get-NexaDeskAdbClientIp {
+    param(
+        [string]$AdbExePath = '',
+        [switch]$PreferRndis
+    )
     $adb = if ($AdbExePath) { $AdbExePath } else { Resolve-NexaDeskAdbPath }
     if (-not $adb -or -not (Test-Path $adb -PathType Leaf)) {
         return [pscustomobject]@{ ClientIp = ''; Source = 'none'; Serial = '' }
     }
     $null = Invoke-NativeCapture -ExePath $adb -ArgList @('start-server')
     $devCap = Invoke-NativeCapture -ExePath $adb -ArgList @('devices', '-l')
-    $first = Resolve-NexaDeskAdbIpFromLines -DevicesOutput $devCap.Lines -IpCommandOutput @()
+    $first = Resolve-NexaDeskAdbIpFromLines -DevicesOutput $devCap.Lines -IpCommandOutput @() -PreferRndis:$PreferRndis
     if ($first.ClientIp) { return $first }
     if (-not $first.Serial) { return $first }
 
-    $ipCap = Invoke-NativeCapture -ExePath $adb -ArgList @('-s', $first.Serial, 'shell', 'ip -4 addr show wlan0; ip -4 route get 1.1.1.1')
-    return (Resolve-NexaDeskAdbIpFromLines -DevicesOutput $devCap.Lines -IpCommandOutput $ipCap.Lines)
+    $useRndisPref = [bool]$PreferRndis
+    if (-not $useRndisPref) {
+        try {
+            $lan = Get-NexaDeskLanStatus
+            if ($lan -and $lan.Primary -and $lan.Primary.IsUsbRndis) {
+                $useRndisPref = $true
+            }
+        } catch { }
+    }
+
+    $ipCap = Invoke-NativeCapture -ExePath $adb -ArgList @('-s', $first.Serial, 'shell', 'ip -4 addr show rndis0; ip -4 addr show wlan0; ip -4 route get 1.1.1.1')
+    return (Resolve-NexaDeskAdbIpFromLines -DevicesOutput $devCap.Lines -IpCommandOutput $ipCap.Lines -PreferRndis:$useRndisPref)
 }
 
 function New-NexaDeskStutterTracker {
