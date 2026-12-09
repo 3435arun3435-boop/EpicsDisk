@@ -22,8 +22,8 @@
 
 ## 2. Moto G34 5G Setup Procedure (Execute ONLY After Owner Approves)
 
-### Step A — Finish Windows Host Sign-In First
-- Complete browser sign-in on Windows 11 (`login.tailscale.com`) so the Windows PC holds a verified Tailnet node identity (`BackendState: "Running"`, masked IPv4/IPv6 + `PublicKey`).
+### Step A — Windows Host Tailscale Status (`COMPLETED`)
+- Windows 11 PC (`DESKTOP-IRV97TL`) is already signed in and online on your Tailnet (`BackendState: "Running"`, masked IPv4 `100.84.x.x`, masked IPv6 `fd7a:115c:a1e0:x::`, `PeerCount = 0`).
 
 ### Step B — Install Official Tailscale on Moto G34 5G (`OWNER APPROVAL REQUIRED`)
 1. On Moto G34 5G, open **Google Play Store** and install the official **Tailscale** app (publisher: **Tailscale Inc.**).
@@ -46,4 +46,4 @@
 - **Tests Verified (`2026-12-09`):** `67/67` Rust workspace, `18/18` Desktop TS, Android `26/26` JUnit4 + APK `011455f4...`, `20/20` Pester, `51/51` GamingLauncher, `583` SBOM.
 - **Network Changes on Phone:** None yet (`0` installs, `0` VPN permissions granted).
 - **Safe Rollback:** Disconnect Tailscale toggle in Android app or revoke Moto G34 from Tailscale admin / NexaDesk Desktop (`Revoke` button); remove test APK via `adb uninstall dev.nexadesk.client` or Android Settings.
-- **Next Task:** Complete Windows Tailscale sign-in -> verify PC Tailnet node readiness -> obtain owner approval for Moto G34 setup & cellular E2E test.
+- **Next Task:** Obtain owner approval for `OP-WAN-02..04` -> install Tailscale on Moto G34 -> switch Moto G34 to Mobile Data (`Wi-Fi OFF`) -> verify `PeerCount = 1` & run first real cross-network Desktop WAN test.

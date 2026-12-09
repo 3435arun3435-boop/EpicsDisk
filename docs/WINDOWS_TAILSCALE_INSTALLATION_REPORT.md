@@ -18,9 +18,9 @@
 - **Installed Binary Path:** `C:\Program Files\Tailscale\tailscale.exe`
 - **Service Status:** `Tailscale` service `Exists=True`, `Status=Running`, `StartType=Automatic`
 - **Active Processes:** `tailscaled.exe` (PIDs `15496`, `16380`) and `tailscale-ipn.exe` (PID `13512`)
-- **Sign-In State:** **`BackendState = "NeedsLogin"` (`SelfOnline = false`)** — personal owner authentication in browser required
-- **Overlay IP Availability:** **Unavailable / Inactive until owner signs in** (masked host pre-login state; `PeerCount = 0`)
-- **Connectivity Result:** Host `Wi-Fi 2` Internet intact (`pkgs.tailscale.com:443 TcpTestSucceeded=True`); Tailnet peer connectivity **PENDING OWNER SIGN-IN**
+- **Sign-In State:** **`BackendState = "Running"` (`SelfOnline = true`)** — authenticated by owner cleanly onto Tailnet (`HasPublicKey = true`, `HasTailnet = true`, `HealthMessages = []`)
+- **Overlay IP Availability:** **Assigned & Active (masked):** IPv4 `100.84.x.x` (`100.64.0.0/10`) and IPv6 `fd7a:115c:a1e0:x::` (`fd7a:115c:a1e0::/48`); **`PeerCount = 0`** (Moto G34 5G not yet joined)
+- **Connectivity Result:** Host `Wi-Fi 2` Internet intact (`pkgs.tailscale.com:443 TcpTestSucceeded=True`); host Tailnet node `DESKTOP-IRV97TL` online; cross-network peer streaming **PENDING MOTO G34 SETUP & APPROVAL**
 
 ---
 
@@ -29,6 +29,7 @@
 Saved cleanly outside Git under `%LOCALAPPDATA%\NexaDesk\wan-preflight\20261209-070408\`:
 - `preinstall-snapshot.json`
 - `postinstall-snapshot.json`
+- `postlogin-snapshot.json` (verified `BackendState="Running"`, `SelfOnline=true`, masked `100.84.x.x` & `fd7a:115c:a1e0:x::`, firewall/routes intact)
 
 Required host services verified **Running** both pre- and post-install: `Dnscache`, `iphlpsvc`, `netprofm`, `WinHttpAutoProxySvc`. Local drives checked: `C: 13.21 GB free`, `D: 8.82 GB free`.
 
@@ -59,8 +60,6 @@ Required host services verified **Running** both pre- and post-install: `Dnscach
 
 - **Network Changes Applied:** Approved `Tailscale.Tailscale` MSI created the `Tailscale` (`Tailscale Tunnel`) virtual interface (`Up`, `100 Gbps`). Zero firewall rules, Wi-Fi settings, router port-forwarding, UPnP, DNS settings, or `sunshine.conf` files were changed. See [WAN_NETWORK_CHANGE_AUDIT.md](WAN_NETWORK_CHANGE_AUDIT.md).
 - **Owner Actions Still Required:**
-  1. Complete personal browser sign-in (`login.tailscale.com`) opened on this PC.
-  2. Confirm signed-in `tailscale status` & assigned Tailnet IP.
-  3. Explicitly approve Moto G34 steps in [WAN_ANDROID_NEXT_STEPS.md](WAN_ANDROID_NEXT_STEPS.md) when ready for live cross-network cellular testing.
+  1. Explicitly approve Moto G34 steps in [WAN_ANDROID_NEXT_STEPS.md](WAN_ANDROID_NEXT_STEPS.md) (`OP-WAN-02..04`: Android Tailscale install + VPN consent + `-ApproveInstall` APK + temporary Desktop WAN opt-in) when ready for the first cellular cross-network E2E test.
 - **Rollback Procedure:** If unwanted, click Tray -> Logout or run `winget uninstall --exact --id Tailscale.Tailscale` (or uninstall via Windows Settings -> Installed apps -> `Tailscale`), restoring exact pre-install adapter state.
-- **Next Task:** Owner completes browser sign-in -> agent verifies `tailscale status --json` (`BackendState == "Running"`), records overlay readiness, and awaits Moto G34 approvals.
+- **Next Task:** Obtain owner approval for Moto G34 Tailscale + cellular test (`OP-WAN-02..04`) -> verify peer `PublicKey` handshake & Direct/DERP route -> run 15-min & 60-min cross-network Desktop streaming acceptance.
