@@ -1,5 +1,9 @@
 //! Gaming (Sunshine) and Desktop (Conditional NexaDesk Agent) engine adapters.
 
+use crate::contracts::{
+    ComponentDistributionBoundary, EncoderBackendKind, EngineCapabilities, EngineError,
+    EngineLifecycle, InputCapability, ProtocolCompatibilityRange, TransportCapability, VideoCodec,
+};
 use crate::error::{ErrorCode, HostError};
 use crate::model::{
     DesktopStatusSnapshot, EngineHealth, EngineId, EngineMode, GamingProfileConfig, OwnershipKind,
@@ -50,6 +54,50 @@ pub trait EngineAdapter: Send + Sync {
         registry: &mut OwnershipRegistry,
     ) -> Result<(), HostError>;
     fn permission_support(&self) -> PermissionSupport;
+
+    /// Returns static + runtime-supported capabilities for this engine boundary.
+    fn capabilities(&self) -> EngineCapabilities {
+        EngineCapabilities {
+            engine_id: self.engine_id(),
+            supported_modes: vec![self.mode()],
+            distribution_boundary: self.licensing_boundary(),
+            video_codecs: vec![VideoCodec::H264, VideoCodec::Hevc],
+            encoder_backends: vec![EncoderBackendKind::SoftwareX264],
+            supports_hdr10: false,
+            supports_hdr_to_sdr_tonemap: false,
+            supports_desktop_capture: self.mode() == EngineMode::Desktop,
+            supports_audio_capture: true,
+            audio_sample_rate_hz: 48_000,
+            max_width: 1920,
+            max_height: 1080,
+            max_fps: 60,
+            max_bitrate_kbps: 20_000,
+            transports: vec![TransportCapability::LocalLan],
+            inputs: vec![InputCapability::Keyboard, InputCapability::MouseRelative],
+            protocol_range: self.protocol_range(),
+        }
+    }
+
+    /// Returns supported NexaDesk engine contract protocol compatibility range.
+    fn protocol_range(&self) -> ProtocolCompatibilityRange {
+        ProtocolCompatibilityRange::phase9_default()
+    }
+
+    /// Returns the component distribution/licensing isolation boundary.
+    fn licensing_boundary(&self) -> ComponentDistributionBoundary {
+        ComponentDistributionBoundary::SeparateProcessGpl
+    }
+
+    /// Derives honest [`EngineLifecycle`] from health probe + binary availability.
+    fn lifecycle(
+        &self,
+        process_ctrl: &dyn ProcessController,
+        registry: &OwnershipRegistry,
+        lan_ip: Option<&str>,
+    ) -> EngineLifecycle {
+        let (health, pid, _) = self.check_health(process_ctrl, registry, lan_ip);
+        EngineLifecycle::from_health_probe(health, pid, self.detect_executable().is_some())
+    }
 }
 
 /// Stage 3.4 Gaming Engine Adapter wrapping the verified portable Sunshine installation.
@@ -278,6 +326,48 @@ impl EngineAdapter for GamingSunshineAdapter {
             ],
         }
     }
+
+    fn licensing_boundary(&self) -> ComponentDistributionBoundary {
+        ComponentDistributionBoundary::SeparateProcessGpl
+    }
+
+    fn capabilities(&self) -> EngineCapabilities {
+        EngineCapabilities {
+            engine_id: EngineId::Sunshine,
+            supported_modes: vec![EngineMode::Gaming, EngineMode::Desktop],
+            distribution_boundary: ComponentDistributionBoundary::SeparateProcessGpl,
+            video_codecs: vec![VideoCodec::H264, VideoCodec::Hevc, VideoCodec::Av1],
+            encoder_backends: vec![
+                EncoderBackendKind::Nvenc,
+                EncoderBackendKind::QuickSync,
+                EncoderBackendKind::Amf,
+                EncoderBackendKind::SoftwareX264,
+            ],
+            supports_hdr10: true,
+            supports_hdr_to_sdr_tonemap: true,
+            supports_desktop_capture: true,
+            supports_audio_capture: true,
+            audio_sample_rate_hz: 48_000,
+            max_width: 3840,
+            max_height: 2160,
+            max_fps: 120,
+            max_bitrate_kbps: 100_000,
+            transports: vec![
+                TransportCapability::UsbWired,
+                TransportCapability::LocalLan,
+                TransportCapability::OverlayWan,
+            ],
+            inputs: vec![
+                InputCapability::Keyboard,
+                InputCapability::MouseRelative,
+                InputCapability::MouseAbsolute,
+                InputCapability::GamepadXInput,
+                InputCapability::GamepadHid,
+                InputCapability::HapticsRumble,
+            ],
+            protocol_range: self.protocol_range(),
+        }
+    }
 }
 
 /// Stage 3.5 Desktop Engine Adapter wrapping conditional `nexa-agent.exe` without `0.0.0.0` binding.
@@ -477,6 +567,128 @@ impl EngineAdapter for DesktopNexaAdapter {
                 "Conditional status: browser viewer lacks HDR R16G16B16A16_FLOAT tone-mapping and desktop audio (<video muted>).".to_string(),
                 "Host consent (--consent terminal) enforced before stream negotiation.".to_string(),
             ],
+        }
+    }
+
+    fn licensing_boundary(&self) -> ComponentDistributionBoundary {
+        ComponentDistributionBoundary::BlockedPendingGplReview
+    }
+
+    fn capabilities(&self) -> EngineCapabilities {
+        EngineCapabilities {
+            engine_id: EngineId::NexadeskDesktop,
+            supported_modes: vec![EngineMode::Desktop],
+            distribution_boundary: ComponentDistributionBoundary::BlockedPendingGplReview,
+            video_codecs: vec![VideoCodec::H264],
+            encoder_backends: vec![EncoderBackendKind::Nvenc, EncoderBackendKind::SoftwareX264],
+            supports_hdr10: false,
+            supports_hdr_to_sdr_tonemap: false,
+            supports_desktop_capture: self.live_launch_enabled,
+            supports_audio_capture: false,
+            audio_sample_rate_hz: 48_000,
+            max_width: 1920,
+            max_height: 1080,
+            max_fps: 60,
+            max_bitrate_kbps: 25_000,
+            transports: vec![TransportCapability::LocalLan],
+            inputs: vec![
+                InputCapability::Keyboard,
+                InputCapability::MouseRelative,
+                InputCapability::MouseAbsolute,
+                InputCapability::MultiTouch,
+            ],
+            protocol_range: self.protocol_range(),
+        }
+    }
+}
+
+/// Phase 9 bundled/native streaming engine contract boundary (`ADR-0005` & `ADR-0007`).
+/// Execution remains gated until Phase 10/11 runtime supervision and license approval close.
+#[derive(Debug, Clone, Default)]
+pub struct NativeStreamingEngineBoundary {
+    pub gpl_redistribution_approved: bool,
+    pub pinned_binary_sha256: Option<String>,
+    pub bundle_executable: Option<PathBuf>,
+}
+
+impl NativeStreamingEngineBoundary {
+    /// Creates a license-gated native engine boundary matching Phase 9 policy.
+    pub fn gated_default() -> Self {
+        Self::default()
+    }
+}
+
+impl EngineAdapter for NativeStreamingEngineBoundary {
+    fn mode(&self) -> EngineMode {
+        EngineMode::Gaming
+    }
+
+    fn engine_id(&self) -> EngineId {
+        EngineId::NexadeskNative
+    }
+
+    fn detect_executable(&self) -> Option<PathBuf> {
+        self.bundle_executable
+            .as_ref()
+            .filter(|p| p.is_file())
+            .cloned()
+    }
+
+    fn check_health(
+        &self,
+        _process_ctrl: &dyn ProcessController,
+        _registry: &OwnershipRegistry,
+        _lan_ip: Option<&str>,
+    ) -> (EngineHealth, Option<u32>, bool) {
+        (EngineHealth::NotRunning, None, false)
+    }
+
+    fn start(
+        &self,
+        _process_ctrl: &dyn ProcessController,
+        _registry: &mut OwnershipRegistry,
+        _lan_ip: Option<&str>,
+    ) -> Result<StartOutcome, HostError> {
+        if !self.gpl_redistribution_approved {
+            let err = EngineError::LicenseBoundaryBlocked {
+                component: "nexadesk-bundled-gaming-engine".to_string(),
+                license: "GPL-3.0-only".to_string(),
+                reason: "Phase 9 boundary blocks bundled GPL component execution until ADR-0007 review & owner approval complete".to_string(),
+            };
+            return Err(err.into());
+        }
+        Err(EngineError::ExecutableMissing {
+            engine_id: EngineId::NexadeskNative,
+            reason: "Native bundled runtime supervision starts in Phase 10/11".to_string(),
+        }
+        .into())
+    }
+
+    fn stop_managed(
+        &self,
+        _process_ctrl: &dyn ProcessController,
+        _registry: &mut OwnershipRegistry,
+    ) -> Result<(), HostError> {
+        Ok(())
+    }
+
+    fn permission_support(&self) -> PermissionSupport {
+        PermissionSupport {
+            view_toggle: PermissionEnforcement::Enforced,
+            input_toggle: PermissionEnforcement::Enforced,
+            audio_toggle: PermissionEnforcement::Enforced,
+            host_consent_prompt: PermissionEnforcement::Enforced,
+            notes: vec![
+                "Target Phase 10/11 bundled native boundary enforces explicit view/input/audio session gates.".to_string(),
+            ],
+        }
+    }
+
+    fn licensing_boundary(&self) -> ComponentDistributionBoundary {
+        if self.gpl_redistribution_approved {
+            ComponentDistributionBoundary::SeparateProcessGpl
+        } else {
+            ComponentDistributionBoundary::BlockedPendingGplReview
         }
     }
 }

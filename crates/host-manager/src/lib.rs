@@ -2,6 +2,7 @@
 
 pub mod adapters;
 pub mod capabilities;
+pub mod contracts;
 pub mod desktop_audio;
 pub mod desktop_hdr;
 pub mod error;
@@ -16,8 +17,17 @@ pub mod telemetry;
 pub mod virtual_gamepad;
 pub mod wan;
 
-pub use adapters::{DesktopNexaAdapter, EngineAdapter, GamingSunshineAdapter, StartOutcome};
+pub use adapters::{
+    DesktopNexaAdapter, EngineAdapter, GamingSunshineAdapter, NativeStreamingEngineBoundary,
+    StartOutcome,
+};
 pub use capabilities::{probe_windows_capabilities, CapabilityProbe, WindowsCapabilityProbe};
+pub use contracts::{
+    negotiate_protocol_compatibility, nexadesk_component_catalog, CompatibilityDecision,
+    ComponentDistributionBoundary, ComponentInventoryEntry, EncoderBackendKind, EngineCapabilities,
+    EngineError, EngineErrorCode, EngineLifecycle, InputCapability, ProtocolCompatibilityRange,
+    ProtocolVersion, SessionState, TransportCapability, VideoCodec,
+};
 pub use desktop_audio::{
     audit_desktop_audio_pipeline, classify_audio_endpoint, evaluate_desktop_audio_state,
     AudioEndpointKind, DesktopAudioAuditReport, DesktopAudioPlaybackProbe,
