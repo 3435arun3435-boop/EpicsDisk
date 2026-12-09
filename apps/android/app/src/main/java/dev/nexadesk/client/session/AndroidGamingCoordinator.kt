@@ -31,6 +31,13 @@ import dev.nexadesk.client.security.TrustedHostRecord
 import dev.nexadesk.client.streaming.GamingStreamLauncher
 import dev.nexadesk.client.streaming.MoonlightEngineAvailability
 import dev.nexadesk.client.streaming.StreamLaunchResult
+import dev.nexadesk.client.wan.AndroidOverlayReadiness
+import dev.nexadesk.client.wan.StreamingTransportMode
+import dev.nexadesk.client.wan.WanProfilePreset
+import dev.nexadesk.client.wan.WanRemoteManager
+import dev.nexadesk.client.wan.WanRouteType
+import dev.nexadesk.client.wan.WanSessionState
+import dev.nexadesk.client.wan.WanTunnelState
 
 data class GamingUiSnapshot(
     val sessionState: ClientSessionState = ClientSessionState.DISCONNECTED,
@@ -59,7 +66,8 @@ data class GamingUiSnapshot(
     val controlPlaneSessionId: String? = null,
     val controlPlanePermissions: ControlPlaneDevicePermissions? = null,
     val controlPlaneHasToken: Boolean = false,
-    val controlPlaneDiagnostic: String = "Control Plane not configured."
+    val controlPlaneDiagnostic: String = "Control Plane not configured.",
+    val wanSession: WanSessionState = WanSessionState()
 )
 
 /**
@@ -919,5 +927,396 @@ class AndroidGamingCoordinator(
             )
             state
         }
+    }
+
+    // ── Phase 8 Secure WAN / Internet Remote Desktop ───────────────────────────
+
+    fun selectTransportMode(mode: StreamingTransportMode): GamingUiSnapshot = synchronized(lock) {
+        val currentWan = state.wanSession
+        val nextTunnel = when {
+            mode.worksOfflineWithoutInternet() -> WanTunnelState.DISABLED
+            currentWan.tunnelState == WanTunnelState.CONNECTED_DIRECT ||
+                currentWan.tunnelState == WanTunnelState.CONNECTED_RELAYED -> currentWan.tunnelState
+            else -> WanTunnelState.DISABLED
+        }
+        val nextMsg = when {
+            mode == StreamingTransportMode.USB_WIRED ->
+                "Local USB Streaming active (offline capable; no Internet required)."
+            mode == StreamingTransportMode.LOCAL_WIFI ->
+                "Local Wi-Fi Streaming active (offline LAN capable; no Internet required)."
+            else -> nextTunnel.statusMessage()
+        }
+        state = state.copy(
+            wanSession = currentWan.copy(
+                transportMode = mode,
+                tunnelState = nextTunnel,
+                statusMessage = nextMsg
+            ),
+            diagnostic = "Transport mode switched to ${mode.label}."
+        )
+        state
+    }
+
+    fun selectWanProfile(
+        preset: WanProfilePreset,
+        customBitrateKbps: Int? = null
+    ): GamingUiSnapshot = synchronized(lock) {
+        val currentWan = state.wanSession
+        val requestedBitrate = (customBitrateKbps ?: preset.bitrateKbps).coerceIn(1_500, 30_000)
+        val effectiveBitrate = if (currentWan.overlayReadiness.isMeteredMobileData) {
+            requestedBitrate.coerceAtMost(currentWan.maxMobileBitrateKbps)
+        } else {
+            requestedBitrate
+        }
+        val updatedWan = currentWan.copy(
+            profilePreset = preset,
+            currentBitrateKbps = effectiveBitrate,
+            dataCapWarning = if (currentWan.overlayReadiness.isMeteredMobileData && requestedBitrate > currentWan.maxMobileBitrateKbps) {
+                "Bitrate capped at ${currentWan.maxMobileBitrateKbps / 1000} Mbps on metered mobile data."
+            } else {
+                currentWan.dataCapWarning
+            }
+        )
+        state = state.copy(
+            quality = preset.toStreamQualityConfig(state.quality.audioFxOn).copy(bitrateKbps = effectiveBitrate),
+            wanSession = updatedWan,
+            diagnostic = "WAN stream profile set to ${preset.label} (${preset.resolution}@${preset.fps}fps, ${effectiveBitrate / 1000.0} Mbps, ~${WanRemoteManager.estimatedGbPerHour(effectiveBitrate)} GB/hr)."
+        )
+        state
+    }
+
+    fun updateOverlayReadiness(readiness: AndroidOverlayReadiness): GamingUiSnapshot = synchronized(lock) {
+        val currentWan = state.wanSession
+        val effectiveBitrate = if (readiness.isMeteredMobileData) {
+            currentWan.currentBitrateKbps.coerceAtMost(currentWan.maxMobileBitrateKbps)
+        } else {
+            currentWan.currentBitrateKbps
+        }
+        state = state.copy(
+            wanSession = currentWan.copy(
+                overlayReadiness = readiness,
+                currentBitrateKbps = effectiveBitrate
+            )
+        )
+        state
+    }
+
+    fun refreshWanControlPlaneStatus(): GamingUiSnapshot {
+        val (cfg, tok) = synchronized(lock) { cpEndpointConfig to cpSessionToken }
+        if (cfg == null || tok.isNullOrBlank()) {
+            return synchronized(lock) {
+                val nextWan = state.wanSession.copy(
+                    remoteAccessAuthorized = false,
+                    tunnelState = WanTunnelState.WAITING_FOR_AUTHORIZATION,
+                    statusMessage = "Waiting for device authorization."
+                )
+                state = state.copy(
+                    wanSession = nextWan,
+                    controlPlaneDiagnostic = "Pair with Control Plane first to inspect WAN host status."
+                )
+                state
+            }
+        }
+        return when (val res = controlPlaneClient.getWanStatus(cfg, tok)) {
+            is ControlPlaneResult.Success -> synchronized(lock) {
+                val payload = res.value
+                @Suppress("UNCHECKED_CAST")
+                val policy = payload["policy"] as? Map<String, Any?>
+                val enabled = (policy?.get("remote_access_enabled") as? Boolean)
+                    ?: (payload["remote_access_enabled"] as? Boolean)
+                    ?: false
+                val overlayIp = (payload["overlay_ip"] as? String).orEmpty()
+                val rawRoute = (payload["route_type"] as? String).orEmpty()
+                val route = parseWanRouteType(rawRoute)
+                val tunnel = when {
+                    !enabled -> WanTunnelState.DISABLED
+                    route == WanRouteType.UNREACHABLE -> WanTunnelState.PREPARING
+                    route == WanRouteType.DIRECT_PEER_TO_PEER -> WanTunnelState.CONNECTED_DIRECT
+                    else -> WanTunnelState.CONNECTED_RELAYED
+                }
+                state = state.copy(
+                    wanSession = state.wanSession.copy(
+                        remoteAccessAuthorized = enabled,
+                        hostOnline = enabled || payload["ok"] == true,
+                        hostOverlayIp = overlayIp.ifBlank { state.wanSession.hostOverlayIp },
+                        routeType = route,
+                        tunnelState = tunnel,
+                        statusMessage = tunnel.statusMessage()
+                    ),
+                    controlPlaneDiagnostic = if (enabled) {
+                        "WAN policy enabled on host (${route.wireName})."
+                    } else {
+                        "WAN remote access is disabled by default on Windows Host."
+                    }
+                )
+                state
+            }
+            is ControlPlaneResult.Failure -> synchronized(lock) {
+                state = state.copy(
+                    wanSession = state.wanSession.copy(
+                        remoteAccessAuthorized = false,
+                        tunnelState = WanTunnelState.ERROR,
+                        routeType = WanRouteType.UNREACHABLE,
+                        statusMessage = "Control Plane WAN probe failed [${res.code}]: ${res.message}"
+                    ),
+                    controlPlaneDiagnostic = "WAN status probe failed [${res.code}]: ${res.message}"
+                )
+                state
+            }
+        }
+    }
+
+    fun authorizeAndLaunchWanDesktop(overlayIpInput: String): GamingUiSnapshot {
+        val currentSnapshot = synchronized(lock) { state }
+        if (currentSnapshot.wanSession.transportMode != StreamingTransportMode.SECURE_WAN_INTERNET) {
+            return synchronized(lock) {
+                state = state.copy(
+                    wanSession = state.wanSession.copy(
+                        tunnelState = WanTunnelState.ERROR,
+                        statusMessage = "Switch to Remote Internet Streaming mode first."
+                    ),
+                    diagnostic = "Switch mode to Remote Internet Streaming before launching WAN desktop."
+                )
+                state
+            }
+        }
+
+        val overlayIp = when (val v = WanRemoteManager.validateOverlayIp(overlayIpInput)) {
+            is HostAddressValidation.Invalid -> {
+                return synchronized(lock) {
+                    state = state.copy(
+                        wanSession = state.wanSession.copy(
+                            tunnelState = WanTunnelState.ERROR,
+                            routeType = WanRouteType.UNREACHABLE,
+                            statusMessage = v.reason
+                        ),
+                        diagnostic = v.reason
+                    )
+                    state
+                }
+            }
+            is HostAddressValidation.Valid -> v.normalizedIp
+        }
+
+        val (cfg, tok) = synchronized(lock) { cpEndpointConfig to cpSessionToken }
+        if (cfg == null || tok.isNullOrBlank()) {
+            return synchronized(lock) {
+                state = state.copy(
+                    wanSession = state.wanSession.copy(
+                        hostOverlayIp = overlayIp,
+                        remoteAccessAuthorized = false,
+                        tunnelState = WanTunnelState.WAITING_FOR_AUTHORIZATION,
+                        routeType = WanRouteType.UNREACHABLE,
+                        statusMessage = WanTunnelState.WAITING_FOR_AUTHORIZATION.statusMessage()
+                    ),
+                    diagnostic = "Pair and authenticate this device with Control Plane before opening a WAN session."
+                )
+                state
+            }
+        }
+
+        synchronized(lock) {
+            state = state.copy(
+                wanSession = state.wanSession.copy(
+                    hostOverlayIp = overlayIp,
+                    tunnelState = WanTunnelState.CONNECTING,
+                    statusMessage = WanTunnelState.CONNECTING.statusMessage()
+                )
+            )
+        }
+
+        val authRes = controlPlaneClient.authorizeWanSession(
+            config = cfg,
+            sessionToken = tok,
+            overlayIp = overlayIp,
+            profilePreset = currentSnapshot.wanSession.profilePreset.wireName
+        )
+        if (authRes is ControlPlaneResult.Failure) {
+            val isRevokedOrDisabled = authRes.httpStatus == 401 || authRes.httpStatus == 403
+            return synchronized(lock) {
+                val nextTunnel = if (isRevokedOrDisabled) WanTunnelState.DISABLED else WanTunnelState.ERROR
+                state = state.copy(
+                    wanSession = state.wanSession.copy(
+                        remoteAccessAuthorized = false,
+                        tunnelState = nextTunnel,
+                        routeType = WanRouteType.UNREACHABLE,
+                        statusMessage = "WAN authorization denied [${authRes.code}]: ${authRes.message}"
+                    ),
+                    diagnostic = "WAN authorization rejected [${authRes.code}]: ${authRes.message}"
+                )
+                state
+            }
+        }
+
+        val authMap = (authRes as ControlPlaneResult.Success).value
+        val authRoute = parseWanRouteType((authMap["route_type"] as? String).orEmpty())
+            .let { if (it == WanRouteType.UNREACHABLE) WanRouteType.PEER_RELAY else it }
+
+        // Never claim WAN connected until overlay Sunshine /serverinfo is genuinely reachable!
+        return when (val probe = protocol.probeHost(overlayIp, 47989, identity.uniqueIdHex)) {
+            is HostProbeOutcome.Unreachable -> synchronized(lock) {
+                state = state.copy(
+                    wanSession = state.wanSession.copy(
+                        hostOverlayIp = overlayIp,
+                        hostOnline = false,
+                        remoteAccessAuthorized = true,
+                        tunnelState = WanTunnelState.ERROR,
+                        routeType = WanRouteType.UNREACHABLE,
+                        statusMessage = "Overlay host $overlayIp unreachable on Sunshine port 47989 (${probe.reason})."
+                    ),
+                    diagnostic = "WAN authorized by Control Plane, but Sunshine at $overlayIp:47989 is unreachable: ${probe.reason}"
+                )
+                state
+            }
+            is HostProbeOutcome.Reachable -> {
+                val info = probe.info
+                val trusted = vault.getTrustedHost(info.uniqueId) ?: vault.findByIp(overlayIp)
+                if (trusted == null || !info.paired) {
+                    return synchronized(lock) {
+                        state = state.copy(
+                            wanSession = state.wanSession.copy(
+                                hostOverlayIp = overlayIp,
+                                hostOnline = true,
+                                remoteAccessAuthorized = true,
+                                tunnelState = WanTunnelState.WAITING_FOR_AUTHORIZATION,
+                                routeType = authRoute,
+                                lastRttMs = probe.rttMs.toDouble(),
+                                statusMessage = "Host ${info.hostname} reachable on overlay IP $overlayIp (${probe.rttMs} ms) — pair host certificate before streaming."
+                            ),
+                            diagnostic = "Overlay host ${info.hostname} reachable at $overlayIp, but Sunshine client pairing is required."
+                        )
+                        state
+                    }
+                }
+
+                val desktopEntry = WanRemoteManager.resolveDesktopAppEntry(state.apps)
+                    ?: SunshineAppEntry(id = "0", title = "Desktop", isHdrSupported = false)
+                val targetTrusted = trusted.copy(ipAddress = overlayIp)
+                when (val launch = streamLauncher.launchGameStream(targetTrusted, desktopEntry)) {
+                    is StreamLaunchResult.HandoffDispatched -> synchronized(lock) {
+                        val connectedTunnel = if (authRoute == WanRouteType.DIRECT_PEER_TO_PEER) {
+                            WanTunnelState.CONNECTED_DIRECT
+                        } else {
+                            WanTunnelState.CONNECTED_RELAYED
+                        }
+                        state = state.copy(
+                            activeStreamPackage = launch.targetPackage,
+                            lastMeasuredRttMs = probe.rttMs,
+                            wanSession = state.wanSession.copy(
+                                hostOverlayIp = overlayIp,
+                                hostOnline = true,
+                                remoteAccessAuthorized = true,
+                                tunnelState = connectedTunnel,
+                                routeType = authRoute,
+                                lastRttMs = probe.rttMs.toDouble(),
+                                statusMessage = connectedTunnel.statusMessage()
+                            ),
+                            diagnostic = "WAN Desktop stream launched via ${authRoute.wireName} to $overlayIp (${probe.rttMs} ms)."
+                        )
+                        state
+                    }
+                    is StreamLaunchResult.EngineMissing -> synchronized(lock) {
+                        state = state.copy(
+                            wanSession = state.wanSession.copy(
+                                hostOverlayIp = overlayIp,
+                                hostOnline = true,
+                                remoteAccessAuthorized = true,
+                                tunnelState = WanTunnelState.PREPARING,
+                                routeType = authRoute,
+                                lastRttMs = probe.rttMs.toDouble(),
+                                statusMessage = launch.reason
+                            ),
+                            diagnostic = launch.reason
+                        )
+                        state
+                    }
+                    is StreamLaunchResult.LaunchError -> synchronized(lock) {
+                        state = state.copy(
+                            wanSession = state.wanSession.copy(
+                                hostOverlayIp = overlayIp,
+                                hostOnline = true,
+                                remoteAccessAuthorized = true,
+                                tunnelState = WanTunnelState.ERROR,
+                                routeType = WanRouteType.UNREACHABLE,
+                                lastRttMs = probe.rttMs.toDouble(),
+                                statusMessage = launch.reason
+                            ),
+                            diagnostic = launch.reason
+                        )
+                        state
+                    }
+                }
+            }
+        }
+    }
+
+    fun applyWanNetworkMetrics(
+        rttMs: Double?,
+        jitterMs: Double?,
+        lossPct: Double?,
+        downloadMbps: Double?,
+        elapsedSecs: Long
+    ): GamingUiSnapshot = synchronized(lock) {
+        val currentWan = state.wanSession
+        val sessionGb = WanRemoteManager.estimatedSessionGb(currentWan.currentBitrateKbps, elapsedSecs)
+        val decision = WanRemoteManager.evaluateAdaptation(
+            currentPreset = currentWan.profilePreset,
+            currentBitrateKbps = currentWan.currentBitrateKbps,
+            maxMobileBitrateKbps = currentWan.maxMobileBitrateKbps,
+            onMobileData = currentWan.overlayReadiness.isMeteredMobileData,
+            mobileDataCapGb = currentWan.mobileDataCapGb,
+            consumedGb = sessionGb,
+            jitterMs = jitterMs,
+            packetLossPct = lossPct,
+            availableDownloadMbps = downloadMbps
+        )
+        val severeDegradation = (lossPct != null && lossPct >= 5.0) || (jitterMs != null && jitterMs >= 50.0)
+        val nextTunnel = if (severeDegradation &&
+            (currentWan.tunnelState == WanTunnelState.CONNECTED_DIRECT ||
+                currentWan.tunnelState == WanTunnelState.CONNECTED_RELAYED)
+        ) {
+            WanTunnelState.INSUFFICIENT_QUALITY
+        } else {
+            currentWan.tunnelState
+        }
+        state = state.copy(
+            quality = decision.nextPreset.toStreamQualityConfig(state.quality.audioFxOn)
+                .copy(bitrateKbps = decision.nextBitrateKbps),
+            wanSession = currentWan.copy(
+                profilePreset = decision.nextPreset,
+                currentBitrateKbps = decision.nextBitrateKbps,
+                estimatedSessionGb = sessionGb,
+                lastRttMs = rttMs,
+                jitterMs = jitterMs,
+                packetLossPct = lossPct,
+                sessionDurationSecs = elapsedSecs,
+                tunnelState = nextTunnel,
+                dataCapWarning = decision.capWarning,
+                statusMessage = if (severeDegradation) WanTunnelState.INSUFFICIENT_QUALITY.statusMessage() else currentWan.statusMessage
+            ),
+            diagnostic = decision.reason
+        )
+        state
+    }
+
+    fun disconnectWanRemote(): GamingUiSnapshot = synchronized(lock) {
+        state = state.copy(
+            activeStreamPackage = null,
+            wanSession = state.wanSession.copy(
+                tunnelState = WanTunnelState.DISCONNECTED,
+                routeType = WanRouteType.UNREACHABLE,
+                remoteAccessAuthorized = false,
+                statusMessage = WanTunnelState.DISCONNECTED.statusMessage()
+            ),
+            diagnostic = WanTunnelState.DISCONNECTED.statusMessage()
+        )
+        state
+    }
+
+    private fun parseWanRouteType(raw: String): WanRouteType = when (raw.trim().lowercase()) {
+        "direct_peer_to_peer", "direct" -> WanRouteType.DIRECT_PEER_TO_PEER
+        "peer_relay" -> WanRouteType.PEER_RELAY
+        "encrypted_relay", "relay" -> WanRouteType.ENCRYPTED_RELAY
+        else -> WanRouteType.UNREACHABLE
     }
 }

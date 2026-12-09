@@ -671,6 +671,43 @@ class ControlPlaneApiClient(
         }
     }
 
+    fun getWanStatus(
+        config: ControlPlaneEndpointConfig,
+        sessionToken: String
+    ): ControlPlaneResult<Map<String, Any?>> {
+        return callJson(
+            config,
+            "GET",
+            "/api/v1/wan/status",
+            sessionToken,
+            null,
+            listOf(sessionToken)
+        )
+    }
+
+    fun authorizeWanSession(
+        config: ControlPlaneEndpointConfig,
+        sessionToken: String,
+        overlayIp: String,
+        profilePreset: String = "balanced"
+    ): ControlPlaneResult<Map<String, Any?>> {
+        val body = SimpleJson.stringifyObject(
+            mapOf(
+                "overlay_ip" to overlayIp.trim(),
+                "streaming_mode" to "secure_wan",
+                "profile_preset" to profilePreset
+            )
+        )
+        return callJson(
+            config,
+            "POST",
+            "/api/v1/wan/authorize-session",
+            sessionToken,
+            body,
+            listOf(sessionToken)
+        )
+    }
+
     private fun callJson(
         config: ControlPlaneEndpointConfig,
         method: String,

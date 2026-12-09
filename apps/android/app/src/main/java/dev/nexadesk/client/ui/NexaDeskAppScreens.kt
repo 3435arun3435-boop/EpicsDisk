@@ -55,6 +55,10 @@ import dev.nexadesk.client.model.EngineMode
 import dev.nexadesk.client.model.StreamQualityConfig
 import dev.nexadesk.client.session.GamingUiSnapshot
 import dev.nexadesk.client.streaming.AndroidMoonlightLauncher
+import dev.nexadesk.client.wan.StreamingTransportMode
+import dev.nexadesk.client.wan.WanProfilePreset
+import dev.nexadesk.client.wan.WanRemoteManager
+import dev.nexadesk.client.wan.WanRouteType
 
 enum class ClientTab(val label: String) {
     HOSTS("Hosts"),
@@ -94,11 +98,20 @@ fun NexaDeskClientApp(
     lastHapticStatus: String,
     onPairControlPlaneQr: (String, String, Int) -> Unit = { _, _, _ -> },
     onVerifyControlPlaneSession: () -> Unit = {},
-    onDisconnectControlPlaneSession: () -> Unit = {}
+    onDisconnectControlPlaneSession: () -> Unit = {},
+    onSelectTransportMode: (StreamingTransportMode) -> Unit = {},
+    onSelectWanProfile: (WanProfilePreset) -> Unit = {},
+    onRefreshWanStatus: () -> Unit = {},
+    onAuthorizeWanDesktop: (String) -> Unit = {},
+    onDisconnectWanRemote: () -> Unit = {}
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var manualIp by remember { mutableStateOf("") }
     var manualError by remember { mutableStateOf<String?>(null) }
+    var wanOverlayIp by remember(snapshot.wanSession.hostOverlayIp) {
+        mutableStateOf(snapshot.wanSession.hostOverlayIp)
+    }
+    var wanOverlayError by remember { mutableStateOf<String?>(null) }
     var cpQrUri by remember { mutableStateOf("") }
     var cpPin by remember { mutableStateOf("") }
     var cpPortText by remember { mutableStateOf("47995") }
@@ -174,6 +187,118 @@ fun NexaDeskClientApp(
 
             when (ClientTab.entries[selectedTab]) {
                 ClientTab.HOSTS -> {
+                    Card(modifier = Modifier.fillMaxWidth().testTag("streaming_mode_card")) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Streaming Connectivity Mode", style = MaterialTheme.typography.titleMedium)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                FilterChip(
+                                    selected = snapshot.wanSession.transportMode == StreamingTransportMode.USB_WIRED,
+                                    onClick = { onSelectTransportMode(StreamingTransportMode.USB_WIRED) },
+                                    label = { Text("Local USB") },
+                                    modifier = Modifier.testTag("mode_usb_chip")
+                                )
+                                FilterChip(
+                                    selected = snapshot.wanSession.transportMode == StreamingTransportMode.LOCAL_WIFI,
+                                    onClick = { onSelectTransportMode(StreamingTransportMode.LOCAL_WIFI) },
+                                    label = { Text("Local Wi-Fi") },
+                                    modifier = Modifier.testTag("mode_wifi_chip")
+                                )
+                                FilterChip(
+                                    selected = snapshot.wanSession.transportMode == StreamingTransportMode.SECURE_WAN_INTERNET,
+                                    onClick = { onSelectTransportMode(StreamingTransportMode.SECURE_WAN_INTERNET) },
+                                    label = { Text("Remote WAN") },
+                                    modifier = Modifier.testTag("mode_wan_chip")
+                                )
+                            }
+                            Text(
+                                if (snapshot.wanSession.transportMode.worksOfflineWithoutInternet()) {
+                                    "${snapshot.wanSession.transportMode.label}: works offline without Internet."
+                                } else {
+                                    "Remote Internet mode requires encrypted WireGuard/Tailscale overlay & paired Control Plane."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.testTag("mode_description_text")
+                            )
+                        }
+                    }
+
+                    if (snapshot.wanSession.transportMode == StreamingTransportMode.SECURE_WAN_INTERNET) {
+                        val wan = snapshot.wanSession
+                        val estGbHr = WanRemoteManager.estimatedGbPerHour(wan.currentBitrateKbps)
+                        Card(modifier = Modifier.fillMaxWidth().testTag("wan_remote_card")) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Remote Internet Access (Secure WAN)", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "Tunnel: ${wan.tunnelState.name} | Route: ${
+                                        when (wan.routeType) {
+                                            WanRouteType.DIRECT_PEER_TO_PEER -> "Direct P2P"
+                                            WanRouteType.PEER_RELAY -> "Peer Relay"
+                                            WanRouteType.ENCRYPTED_RELAY -> "Encrypted Relay"
+                                            WanRouteType.UNREACHABLE -> "Unreachable"
+                                        }
+                                    } | Host: ${if (wan.hostOnline) "Online" else "Offline"}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.testTag("wan_status_summary")
+                                )
+                                Text(wan.statusMessage, style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    "VPN Overlay Permission: ${if (wan.overlayReadiness.vpnPermissionGranted) "Granted" else "Not granted"} | Metered Mobile Data: ${if (wan.overlayReadiness.isMeteredMobileData) "Yes (Cap ${wan.maxMobileBitrateKbps / 1000} Mbps)" else "No"}",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                                Text(
+                                    "Bitrate: ${wan.currentBitrateKbps / 1000.0} Mbps | Est: $estGbHr GB/hr | Session: ${wan.estimatedSessionGb} / ${wan.mobileDataCapGb} GB",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                                wan.dataCapWarning?.let { warn ->
+                                    Text(warn, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(
+                                        WanProfilePreset.MOBILE_SAVER to "720p30 3M",
+                                        WanProfilePreset.BALANCED to "720p60 5M",
+                                        WanProfilePreset.HIGH_QUALITY to "1080p60 10M"
+                                    ).forEach { (preset, tag) ->
+                                        FilterChip(
+                                            selected = wan.profilePreset == preset,
+                                            onClick = { onSelectWanProfile(preset) },
+                                            label = { Text("${preset.label} ($tag)") }
+                                        )
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = wanOverlayIp,
+                                    onValueChange = {
+                                        wanOverlayIp = it
+                                        wanOverlayError = null
+                                    },
+                                    label = { Text("Host Overlay Tailscale/WireGuard IP (100.64.0.0/10)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().testTag("wan_overlay_ip_input")
+                                )
+                                wanOverlayError?.let { err ->
+                                    Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = onRefreshWanStatus) { Text("Refresh WAN") }
+                                    Button(
+                                        enabled = wanOverlayIp.isNotBlank(),
+                                        onClick = {
+                                            when (val v = WanRemoteManager.validateOverlayIp(wanOverlayIp)) {
+                                                is HostAddressValidation.Valid -> onAuthorizeWanDesktop(v.normalizedIp)
+                                                is HostAddressValidation.Invalid -> wanOverlayError = v.reason
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("wan_launch_desktop_button")
+                                    ) { Text("Connect Desktop") }
+                                    OutlinedButton(onClick = onDisconnectWanRemote) { Text("Disconnect") }
+                                }
+                            }
+                        }
+                    }
+
                     Card(modifier = Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("LAN & Trusted VPN Host Discovery", style = MaterialTheme.typography.titleMedium)

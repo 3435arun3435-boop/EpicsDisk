@@ -22,6 +22,7 @@ import dev.nexadesk.client.session.GamingUiSnapshot
 import dev.nexadesk.client.streaming.AndroidMoonlightLauncher
 import dev.nexadesk.client.ui.NexaDeskClientApp
 import dev.nexadesk.client.ui.NexaDeskTheme
+import dev.nexadesk.client.wan.WanRemoteManager
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -226,6 +227,28 @@ class MainActivity : ComponentActivity() {
                     },
                     onDisconnectControlPlaneSession = {
                         runBackground { coordinator.disconnectControlPlaneSession() }
+                    },
+                    onSelectTransportMode = { mode ->
+                        publishOnMain(coordinator.selectTransportMode(mode))
+                    },
+                    onSelectWanProfile = { preset ->
+                        publishOnMain(coordinator.selectWanProfile(preset))
+                    },
+                    onRefreshWanStatus = {
+                        runBackground {
+                            coordinator.updateOverlayReadiness(
+                                WanRemoteManager.probeAndroidOverlayReadiness(this)
+                            )
+                            coordinator.refreshWanControlPlaneStatus()
+                        }
+                    },
+                    onAuthorizeWanDesktop = { overlayIp ->
+                        runBackground { coordinator.authorizeAndLaunchWanDesktop(overlayIp) }
+                    },
+                    onDisconnectWanRemote = {
+                        touchController.releaseAllHeldInputs()
+                        controllerBridge.releaseAllControllersZero()
+                        publishOnMain(coordinator.disconnectWanRemote())
                     }
                 )
             }
@@ -249,7 +272,10 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        runBackground { coordinator.onAppResumed() }
+        runBackground {
+            coordinator.updateOverlayReadiness(WanRemoteManager.probeAndroidOverlayReadiness(this))
+            coordinator.onAppResumed()
+        }
     }
 
     override fun onPause() {

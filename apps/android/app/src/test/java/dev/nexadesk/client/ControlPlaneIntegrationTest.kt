@@ -45,7 +45,7 @@ import java.security.cert.X509Certificate
  * and `AndroidGamingCoordinator` over loopback TLS 1.2/1.3 sockets with SHA-256 cert pinning,
  * RFC-2104 HMAC-SHA256 pairing, token rotation, permissions, revocation, timeouts, and error sanitization.
  */
-private class LocalControlPlaneTlsTestServer(
+internal class LocalControlPlaneTlsTestServer(
     val adminToken: String = "android-test-admin-secret-5566"
 ) : AutoCloseable {
     val identity = ClientCertificateBuilder.generateRsa2048SelfSigned("127.0.0.1")
@@ -60,6 +60,9 @@ private class LocalControlPlaneTlsTestServer(
     @Volatile var artificialDelayMs: Long = 0L
     @Volatile var returnMalformedJson: Boolean = false
     @Volatile var omitProtocolHeader: Boolean = false
+    @Volatile var wanRemoteAccessEnabled: Boolean = false
+    @Volatile var wanOverlayIp: String = "100.88.10.10"
+    @Volatile var wanRouteType: String = "peer_relay"
 
     private val lock = Any()
     private val challenges = linkedMapOf<String, ChallengeEntry>()
@@ -343,6 +346,54 @@ private class LocalControlPlaneTlsTestServer(
                 dev["revoked"] = true
                 sessions.values.filter { it["device_id"] == did }.forEach { it["state"] = "revoked" }
                 return 200 to SimpleJson.stringifyObject(mapOf("ok" to true, "revoked" to true, "device_id" to did))
+            }
+        }
+        if (method == "GET" && path == "/api/v1/wan/status") {
+            synchronized(lock) {
+                val sess = sessions.values.firstOrNull { it["_token"] == bearer && it["state"] == "active" }
+                    ?: return 401 to """{"message":"Unauthorized WAN status check"}"""
+                val dev = devices[sess["device_id"]]!!
+                if (dev["revoked"] == true) return 403 to """{"message":"Device revoked"}"""
+                return 200 to SimpleJson.stringifyObject(
+                    mapOf(
+                        "ok" to true,
+                        "overlay_ip" to wanOverlayIp,
+                        "route_type" to wanRouteType,
+                        "policy" to mapOf(
+                            "remote_access_enabled" to wanRemoteAccessEnabled,
+                            "require_overlay_ip_only" to true
+                        )
+                    )
+                )
+            }
+        }
+        if (method == "POST" && path == "/api/v1/wan/authorize-session") {
+            val req = SimpleJson.parseObject(reqBody) ?: emptyMap()
+            val reqIp = (req["overlay_ip"] as? String).orEmpty().trim()
+            synchronized(lock) {
+                val sess = sessions.values.firstOrNull { it["_token"] == bearer && it["state"] == "active" }
+                    ?: return 401 to """{"message":"Unauthorized session"}"""
+                val dev = devices[sess["device_id"]]!!
+                if (dev["revoked"] == true) return 403 to """{"message":"Revoked device cannot start WAN session"}"""
+                if (!wanRemoteAccessEnabled) {
+                    return 403 to """{"message":"Remote Internet access is disabled by default on host"}"""
+                }
+                val parts = reqIp.split(".")
+                val first = parts.getOrNull(0)?.toIntOrNull()
+                val second = parts.getOrNull(1)?.toIntOrNull()
+                if (parts.size != 4 || first != 100 || second == null || second !in 64..127) {
+                    return 400 to """{"message":"Raw public/LAN IP rejected; requires 100.64.0.0/10 overlay IP"}"""
+                }
+                return 200 to SimpleJson.stringifyObject(
+                    mapOf(
+                        "ok" to true,
+                        "authorized" to true,
+                        "overlay_ip" to reqIp,
+                        "route_type" to wanRouteType,
+                        "target_app" to "Desktop",
+                        "gb_per_hour_estimate" to 2.25
+                    )
+                )
             }
         }
         return 404 to """{"message":"Not found"}"""
