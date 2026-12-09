@@ -321,6 +321,17 @@ fn wan_tunnel_parses_tailscale_direct_relay_unreachable_and_enforces_security_ga
         Err(WanError::UnauthorizedOrRevokedDevice)
     );
 
+    // Real Tailscale 1.106.4 NeedsLogin output must report unavailable cleanly (never falsely online)
+    let needs_login_json = r#"{
+      "BackendState": "NeedsLogin",
+      "AuthURL": "https://login.tailscale.com/a/example",
+      "Self": { "HostName": "DESKTOP-IRV97TL", "Online": false, "TailscaleIPs": [] },
+      "Peer": {}
+    }"#;
+    let needs_login_prov =
+        TailscaleOverlayProvider::from_status_json(needs_login_json).expect("parses NeedsLogin");
+    assert!(!needs_login_prov.is_available());
+
     assert_eq!(provider.disconnect(), WanConnectionState::Disconnected);
 }
 

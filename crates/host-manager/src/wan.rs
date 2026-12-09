@@ -623,19 +623,34 @@ pub fn parse_tailscale_status_json(json_str: &str) -> Result<TailscaleStatusSumm
 /// Executes read-only `tailscale status --json` if the binary is already installed on the host.
 /// Never triggers elevation, package installation, or network profile changes.
 pub fn query_local_tailscale_status_readonly() -> Result<TailscaleStatusSummary, String> {
-    let output = Command::new("tailscale")
-        .args(["status", "--json"])
-        .output()
-        .map_err(|e| format!("tailscale CLI unavailable: {e}"))?;
-    if !output.status.success() {
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        return Err(format!(
-            "tailscale status exited non-zero: {}",
-            stderr.trim()
-        ));
+    let candidates: &[&str] = if cfg!(windows) {
+        &["tailscale", r"C:\Program Files\Tailscale\tailscale.exe"]
+    } else {
+        &["tailscale"]
+    };
+    let mut last_err = "tailscale CLI unavailable".to_string();
+    for bin in candidates {
+        match Command::new(bin).args(["status", "--json"]).output() {
+            Ok(output) => {
+                let json_text = String::from_utf8_lossy(&output.stdout);
+                if !json_text.trim().is_empty() {
+                    if let Ok(parsed) = parse_tailscale_status_json(&json_text) {
+                        return Ok(parsed);
+                    }
+                }
+                if !output.status.success() {
+                    let stderr = String::from_utf8_lossy(&output.stderr);
+                    return Err(format!(
+                        "tailscale status exited non-zero: {}",
+                        stderr.trim()
+                    ));
+                }
+                return parse_tailscale_status_json(&json_text);
+            }
+            Err(e) => last_err = format!("tailscale CLI unavailable ({bin}): {e}"),
+        }
     }
-    let json_text = String::from_utf8_lossy(&output.stdout);
-    parse_tailscale_status_json(&json_text)
+    Err(last_err)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -708,23 +723,33 @@ pub fn probe_host_wan_diagnostics(
         .find(|c| c.kind != PathKind::TrustedVpnOverlay);
 
     let ts_live = query_local_tailscale_status_readonly().ok();
+    let ts_needs_login = ts_live
+        .as_ref()
+        .is_some_and(|s| s.backend_state.eq_ignore_ascii_case("NeedsLogin"));
+    let ts_ready = ts_live
+        .as_ref()
+        .is_some_and(|s| s.backend_state.eq_ignore_ascii_case("Running") && s.self_online);
+
     let overlay_provider = overlay_cand
         .and_then(|c| {
             c.vpn_provider
                 .clone()
                 .or_else(|| detect_vpn_provider(&c.adapter_name, "", &c.ip_address))
         })
-        .or_else(|| {
+        .or_else(|| ts_live.as_ref().map(|_| "Tailscale".to_string()));
+    let overlay_ip = if ts_needs_login {
+        None
+    } else {
+        overlay_cand.map(|c| c.ip_address.clone()).or_else(|| {
             ts_live
                 .as_ref()
-                .filter(|s| s.self_online && s.self_overlay_ip.is_some())
-                .map(|_| "Tailscale".to_string())
-        });
-    let overlay_ip = overlay_cand
-        .map(|c| c.ip_address.clone())
-        .or_else(|| ts_live.as_ref().and_then(|s| s.self_overlay_ip.clone()));
+                .filter(|_| ts_ready)
+                .and_then(|s| s.self_overlay_ip.clone())
+        })
+    };
     let ipv6_available = ts_live
         .as_ref()
+        .filter(|_| ts_ready)
         .is_some_and(|s| s.self_ipv6_overlay_ip.is_some())
         || overlay_ip
             .as_deref()
@@ -740,15 +765,19 @@ pub fn probe_host_wan_diagnostics(
         NetworkScope::Offline
     };
 
-    let overlay_status = if !policy.remote_access_enabled {
+    let overlay_status = if ts_needs_login {
+        "TAILSCALE_NEEDS_LOGIN".to_string()
+    } else if !policy.remote_access_enabled {
         "DISABLED_BY_DEFAULT".to_string()
     } else if overlay_ip.is_some() {
         "OVERLAY_INTERFACE_UP".to_string()
+    } else if ts_live.is_some() {
+        "OVERLAY_STOPPED".to_string()
     } else {
         "OVERLAY_NOT_INSTALLED_OR_OFFLINE".to_string()
     };
 
-    let route_type = if overlay_ip.is_some() && policy.remote_access_enabled {
+    let route_type = if overlay_ip.is_some() && policy.remote_access_enabled && !ts_needs_login {
         TunnelRouteType::PeerRelay
     } else {
         TunnelRouteType::Unreachable
@@ -765,7 +794,11 @@ pub fn probe_host_wan_diagnostics(
             "WAN remote access is disabled by default; explicit owner opt-in required.".to_string(),
         );
     }
-    if overlay_ip.is_none() {
+    if ts_needs_login {
+        warnings.push(
+            "Tailscale is installed on this host but requires owner sign-in (BackendState=NeedsLogin).".to_string(),
+        );
+    } else if overlay_ip.is_none() {
         warnings.push(
             "No active private WireGuard/Tailscale 100.64.x.x overlay interface detected."
                 .to_string(),
