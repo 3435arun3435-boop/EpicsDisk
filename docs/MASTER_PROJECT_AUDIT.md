@@ -31,16 +31,16 @@ Previous snapshots of this document dated `2026-12-04` stated that Phases 6 & 7 
 | **Desktop Frontend (`npm test && npm run build`)** | **18/18 PASSED**, Vite bundle built (`307.11 kB`) | Pure TS/DOM & logic unit tests (`tsc --noEmit && vite build`) |
 | **macOS Frontend (`npm test && npm run build`)** | **3/3 PASSED**, Vite bundle built (`222.12 kB`) | TS validation only; Apple hardware runtime unavailable |
 | **Android (`testDebugUnitTest assembleDebug`)** | **26/26 PASSED**, `app-debug.apk` built (`SHA256=011455f4...`) | Real loopback `SSLServerSocket` TLS + mocked Sunshine/launcher; physical phone pending `-ApproveInstall` |
-| **PowerShell Suites (`Pester` + `GamingLauncher`)** | **20/20 Pester PASSED** + **51/51 Launcher PASSED** | Verified `adb_devices=R9ZR903SPZB unauthorized`, `sunshine_pid=14016` |
+| **PowerShell Suites (`Pester` + `GamingLauncher`)** | **21/21 Pester PASSED** + **52/52 Launcher PASSED** | Verified `SW-BUG-04` encoder-restart fix & live `60m` soak (`20261209-202011`, `3,576` samples, `0` disconnects/crashes) |
 | **Compliance (`SBOM --check`)** | **583 components PASS** | `production_ready = false`, `desktop_bundle_active = false`, `license_policy = PENDING_OWNER_DECISION` |
-| **Cross-Network Host Preflight** | `Wi-Fi 2 Up (86 Mbps)`: `10.173.x.x` + Jio IPv6 `2409:40f4:...`; `Tailscale v1.106.4` **`Running`** (`100.84.x.x` / `fd7a:115c:a1e0:x::`, `PeerCount=0`) | Official Windows host node online on Tailnet; firewall/DNS/gateway unchanged; awaiting Moto G34 approval |
+| **60-Min Gaming Soak (`20261209-202011`)** | **COMPLETE (`60m 05s` / `3,576` rows, `0` crashes)** | `5 GHz 802.11ac` (`433 Mbps`, `3.39 ms` avg RTT, `0.17%` loss); remaining `9` `NvEnc` timeouts (`5` near `Event 4125`) + `94.2%` VRAM peak require `PROP-02..04` |
 
 ---
 
 ## 3. Blockers Preventing `production_ready = true`
 
-1. **Physical Validation Open:** Post-fix 60-min local gaming soak (`G-1..G-4`), Phase 8 cross-network cellular WAN E2E (15m + 60m), desktop physical checks (`D-1..D-3`), offline WAN failover (`N-1`), physical Android Maestro runs, multi-controller hardware matrix (`PAD-01, 03..06, 08..10`), and Apple macOS hardware acceptance (`BLOCKED`).
-2. **Owner Governance & Driver Approvals Open:** `PROP-01..05` (`sunshine.conf` / network transport choice), Tailscale/WireGuard installation (`OP-WAN-01..04`), production virtual gamepad driver (`V-1` `VIIPER`), root `LICENSE` selection, and Desktop/Android release signing.
+1. **Physical Validation Open:** `PROP-02..04` post-tuning `G-1..G-4` A/B verification (clean un-tuned `60m` local soak `20261209-202011` is now **COMPLETE**), Phase 8 cross-network cellular WAN E2E (15m + 60m), desktop physical checks (`D-1..D-3`), offline WAN failover (`N-1`), physical Android Maestro runs, multi-controller hardware matrix (`PAD-01, 03..06, 08..10`), and Apple macOS hardware acceptance (`BLOCKED`).
+2. **Owner Governance & Driver Approvals Open:** `PROP-02..04` (`sunshine.conf` / Auto HDR / VRAM texture budget), Moto G34 Tailscale/VPN setup (`OP-WAN-02..04`), production virtual gamepad driver (`V-1` `VIIPER`), root `LICENSE` selection, and Desktop/Android release signing.
 3. **Desktop Mode Live Media Gaps Open:** `nexa-agent.exe` real HDR swapchain integration (`R16G16B16A16_FLOAT`) and `<video muted>` browser WebRTC audio playback remain unimplemented.
 
 See [REMAINING_WORK_REGISTER.md](REMAINING_WORK_REGISTER.md) for the complete dependency-ordered task register.

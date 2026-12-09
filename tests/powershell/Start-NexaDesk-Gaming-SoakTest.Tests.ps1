@@ -289,5 +289,28 @@ Describe 'NexaDesk Gaming Soak Collector and Diagnostics' {
             $trWifi = Resolve-NexaDeskActiveTransport -LanStatus $lanMock -ClientIp '10.179.80.12'
             Assert-NexaCondition ($trWifi.ConnectionType -eq 'Wi-Fi' -and $trWifi.AdapterName -match 'RTL8188ETV') 'Matches Wi-Fi adapter when probing Wi-Fi client IP'
         }
+
+        It '21. Counts each NVENC timeout encoder restart once even when timeout, Creating encoder, and teardown appear together or across chunks' {
+            $logState = New-NexaDeskSunshineLogState
+            $chunk1 = @(
+                '[2026-12-09 20:17:30.940]: Info: Creating encoder [hevc_nvenc]',
+                '[2026-12-09 20:31:17.699]: Error: NvEnc: frame 55161 encode wait timeout',
+                '[2026-12-09 20:31:17.699]: Info: Creating encoder [hevc_nvenc]',
+                '[2026-12-09 20:31:17.700]: Info: Starting async encoder teardown',
+                '[2026-12-09 20:31:18.777]: Error: NvEnc: frame 55176 encode wait timeout',
+                '[2026-12-09 20:31:18.778]: Info: Creating encoder [hevc_nvenc]'
+            )
+            $chunk2 = @(
+                '[2026-12-09 20:31:19.100]: Info: Starting async encoder teardown'
+            )
+            $nvTotal = 0; $restartTotal = 0
+            foreach ($line in ($chunk1 + $chunk2)) {
+                $r = Step-NexaDeskSunshineEncoderLogLine -State $logState -Line $line
+                $nvTotal += $r.NvencTimeoutDelta
+                $restartTotal += $r.EncoderRestartsDelta
+            }
+            Assert-NexaCondition ($nvTotal -eq 2) "Expected 2 NVENC timeouts, got $nvTotal"
+            Assert-NexaCondition ($restartTotal -eq 2) "Expected 2 encoder restarts without double-counting, got $restartTotal"
+        }
     }
 }

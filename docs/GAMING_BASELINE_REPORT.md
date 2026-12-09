@@ -66,3 +66,18 @@
 ## 4. Measured vs. Inferred Separation
 - **Confirmed Measured Facts:** `100%` CPU, `9.77 GB` `tlou-i` RAM, `93.4%` VRAM, `0–4%` NVENC during game load, `USB-RNDIS` ping dying after `t=268.5s`, dual `0.0.0.0/0 Metric 0` routes, `Network 275->277` churn, Phone hotspot serving extra clients (`60:f8:1d:cc:d4:c6`), `QC2Comp` showing `2.47–12.22 fps` (`Pending=0`) on idle desktop, `sunshine.exe 0xc0000005` (`05:48:50`), OS Event `1074` (`05:57:57`).
 - **Inferred / Correlated:** Host `100%` CPU + `93.4%` VRAM + DXGI HDR capture (`DXGI_FORMAT_R16G16B16A16_FLOAT` @ `200Hz`) likely starved Desktop Duplication / NVENC (`1–2 FPS`); dual-homed `Wi-Fi` + unstable `USB-RNDIS` likely drove repeated `Ping Timeout` disconnects (`18–47s` after connect). Neither correlation alone proves single-cause causation without isolated A/B re-runs.
+
+---
+
+## 5. Post-Fix 60-Minute Local Soak Verification (`20261209-202011`)
+
+Full clean 60-minute capture completed (`2026-12-09 20:20:12`–`21:20:17 IST`, `3,605.1s`, `3,576` samples, `0` CSV write failures, `0` collection gaps `> 2.5s`) over `AIC8800D80 USB WiFi` (`5 GHz 802.11ac`, `433 Mbps` constant):
+
+| Subsystem | `20261205-054041` (`17.2m` Partial) | `20261209-202011` (`60.1m` Full Soak) | Delta |
+|---|---|---|---|
+| **Streaming Stability** | `6` `Ping Timeout` drops, `sunshine.exe` crash (`0xc0000005`) | **`0` disconnects, `0` `Ping Timeout`, `0` crashes (`3,576` healthy samples)** | Network & Sunshine stable |
+| **Network Latency** | `572/1,034` RNDIS timeouts + `Wi-Fi` dual-route conflict | **`3.39 ms` avg (`2 ms` med, `9 ms` P95, `61 ms` max), `0.17%` loss (`6` isolated drops)** | Clean single-route `5 GHz` path |
+| **Host CPU / RAM** | `78.94%` avg / sustained `100%` | **`28.98%` avg gameplay (`1` sample `>= 99.5%`), RAM max `15,957 MB` (`252 MB` avail min)** | CPU starvation resolved; RAM tight |
+| **VRAM & NVENC** | `93.4%` peak VRAM, `1.75%` starved NVENC, `4` timeouts | `94.2%` peak VRAM (`3,859 MB`), **`5.01%` steady NVENC**, `9` timeouts (`5` near `Event 4125` HDR) | See `PROP-02/03/04` |
+
+See the dedicated sanitized analysis and `SW-BUG-04` (`encoder_restarts_delta` double-count) fix report in [GAMING_SOAK_20261209_REPORT.md](GAMING_SOAK_20261209_REPORT.md).

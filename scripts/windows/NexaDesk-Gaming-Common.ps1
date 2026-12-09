@@ -1558,3 +1558,52 @@ function Resolve-NexaDeskNetworkProfileComparison {
     }
 }
 
+function New-NexaDeskSunshineLogState {
+    <#
+    .SYNOPSIS
+        Initializes cross-chunk state for pairing Sunshine NVENC timeouts with encoder recreate/teardown lines.
+    #>
+    return [pscustomobject]@{
+        InTimeoutWindow     = $false
+        PendingPairExpected = ''
+    }
+}
+
+function Step-NexaDeskSunshineEncoderLogLine {
+    <#
+    .SYNOPSIS
+        Parses one Sunshine log line without double-counting paired recreate + teardown recovery lines.
+    #>
+    param(
+        [Parameter(Mandatory = $true)]$State,
+        [AllowEmptyString()][string]$Line = ''
+    )
+    $nvDelta = 0
+    $restartDelta = 0
+    if ($Line -match 'NvEnc: frame .* encode wait timeout') {
+        $nvDelta = 1
+        $State.InTimeoutWindow = $true
+        $State.PendingPairExpected = ''
+    } elseif ($Line -match 'Starting async encoder teardown') {
+        if ($State.PendingPairExpected -eq 'Teardown') {
+            $State.PendingPairExpected = ''
+        } else {
+            $restartDelta = 1
+            $State.PendingPairExpected = if ($State.InTimeoutWindow) { 'Create' } else { '' }
+        }
+        $State.InTimeoutWindow = $false
+    } elseif ($Line -match 'Info: Creating encoder') {
+        if ($State.PendingPairExpected -eq 'Create') {
+            $State.PendingPairExpected = ''
+        } elseif ($State.InTimeoutWindow) {
+            $restartDelta = 1
+            $State.PendingPairExpected = 'Teardown'
+        }
+        $State.InTimeoutWindow = $false
+    }
+    return [pscustomobject]@{
+        NvencTimeoutDelta    = $nvDelta
+        EncoderRestartsDelta = $restartDelta
+    }
+}
+

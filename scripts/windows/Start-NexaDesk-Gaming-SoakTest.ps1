@@ -240,6 +240,7 @@ $sunLogOffset = 0L
 if ($SunshineLogPath -and (Test-Path $SunshineLogPath -PathType Leaf)) {
     try { $sunLogOffset = (Get-Item $SunshineLogPath).Length } catch { }
 }
+$sunLogState = New-NexaDeskSunshineLogState
 $lastHdrCheck = Get-Date
 $vbCableOk = $false
 $ctrlPresentCount = 0
@@ -528,10 +529,10 @@ try {
                     $sr = New-Object System.IO.StreamReader($fs)
                     $chunk = $sr.ReadToEnd()
                     $sunLogOffset = $len
-                    $sawTimeoutInChunk = $false
                     foreach ($l in ($chunk -split "`r?`n")) {
-                        if ($l -match 'NvEnc: frame .* encode wait timeout') { $nvTimeoutDelta++; $sawTimeoutInChunk = $true }
-                        if ($l -match 'Starting async encoder teardown' -or ($sawTimeoutInChunk -and $l -match 'Info: Creating encoder')) { $encoderRestartsDelta++ }
+                        $sunLineRes = Step-NexaDeskSunshineEncoderLogLine -State $sunLogState -Line $l
+                        $nvTimeoutDelta += $sunLineRes.NvencTimeoutDelta
+                        $encoderRestartsDelta += $sunLineRes.EncoderRestartsDelta
                         if ($l -match 'CLIENT DISCONNECTED') { $disconnectsDelta++ }
                         if ($l -match ':\s*Ping Timeout') { $pingTimeoutLogDelta++ }
                         if ($l -match 'WSASendMsg\(\) failed: 10055') { $wsa10055Delta++ }

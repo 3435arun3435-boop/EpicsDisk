@@ -169,6 +169,20 @@ $parsedUsbWlanIp = Resolve-NexaDeskAdbIpFromLines -DevicesOutput @(
 )
 Assert-True ($parsedUsbWlanIp.ClientIp -eq '10.89.21.104' -and $parsedUsbWlanIp.Source -eq 'adb-wlan0-autodiscovered') 'Extracts private IPv4 cleanly from USB ADB wlan0 interface'
 
+# 7b. SW-BUG-04 regression: paired timeout + Creating encoder + async teardown counts once
+$sunState = New-NexaDeskSunshineLogState
+$nvC = 0; $rstC = 0
+foreach ($ln in @(
+    '[2026-12-09 20:31:17.699]: Error: NvEnc: frame 55161 encode wait timeout',
+    '[2026-12-09 20:31:17.699]: Info: Creating encoder [hevc_nvenc]',
+    '[2026-12-09 20:31:17.700]: Info: Starting async encoder teardown'
+)) {
+    $d = Step-NexaDeskSunshineEncoderLogLine -State $sunState -Line $ln
+    $nvC += $d.NvencTimeoutDelta
+    $rstC += $d.EncoderRestartsDelta
+}
+Assert-True ($nvC -eq 1 -and $rstC -eq 1) 'Sunshine timeout + recreate + async teardown logs count 1 restart (not 2)'
+
 # 8. Desktop widget ownership safety & shortcut documentation check
 $widgetText = Get-Content -Path (Join-Path $scriptDir 'NexaDesk-Desktop-Widget.ps1') -Raw
 Assert-True (-not ($widgetText -match 'Stop-Process\s+-Name\s+["\$_]')) 'Desktop widget never falls back to unconditional Stop-Process on unmanaged Sunshine'
