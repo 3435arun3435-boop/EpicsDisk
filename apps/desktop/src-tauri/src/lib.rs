@@ -10,8 +10,9 @@ use bridge::{BridgeError, HostManagerBridge, ShutdownAck};
 use control_plane_client::{
     ControlPlaneAuditEventView, ControlPlaneConfigInput, ControlPlaneCurrentSessionView,
     ControlPlaneDeviceView, ControlPlanePairingChallengeView, ControlPlanePairingOutcome,
-    ControlPlaneSessionView, ControlPlaneStatusSnapshot, ControlPlaneWanStatusView,
-    DesktopConfirmPairingInput, DesktopControlPlaneBridge, UpdateDevicePermissionsInput,
+    ControlPlaneSessionView, ControlPlaneStatusSnapshot, ControlPlaneWanAuthOutcomeView,
+    ControlPlaneWanStatusView, DesktopConfirmPairingInput, DesktopControlPlaneBridge,
+    UpdateDevicePermissionsInput,
 };
 use nexadesk_host_manager::wan::{WanDiagnosticReport, WanHostPolicy, WanProfilePreset};
 use nexadesk_host_manager::{
@@ -371,6 +372,25 @@ async fn update_control_plane_wan_config(
     .await
 }
 
+#[tauri::command]
+async fn authorize_control_plane_wan_session(
+    cp: State<'_, DesktopControlPlaneBridge>,
+    overlay_ip: String,
+    profile_preset: Option<WanProfilePreset>,
+    peer_public_key: Option<String>,
+) -> Result<ControlPlaneWanAuthOutcomeView, BridgeError> {
+    cp.authorize_wan_session(overlay_ip, profile_preset, peer_public_key)
+        .await
+}
+
+#[tauri::command]
+async fn disconnect_control_plane_wan_session(
+    cp: State<'_, DesktopControlPlaneBridge>,
+    admin_token: Option<String>,
+) -> Result<WanHostPolicy, BridgeError> {
+    cp.disconnect_wan_session(admin_token).await
+}
+
 /// Launches the Tauri 2 Windows System Tray + Native Host Control Dashboard.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -440,6 +460,8 @@ pub fn run() {
             disconnect_wan_session,
             get_control_plane_wan_status,
             update_control_plane_wan_config,
+            authorize_control_plane_wan_session,
+            disconnect_control_plane_wan_session,
         ])
         .run(tauri::generate_context!())
         .expect("error while running NexaDesk desktop application");

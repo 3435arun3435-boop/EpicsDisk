@@ -1066,7 +1066,10 @@ class AndroidGamingCoordinator(
         }
     }
 
-    fun authorizeAndLaunchWanDesktop(overlayIpInput: String): GamingUiSnapshot {
+    fun authorizeAndLaunchWanDesktop(
+        overlayIpInput: String,
+        expectedPeerPublicKey: String? = null
+    ): GamingUiSnapshot {
         val currentSnapshot = synchronized(lock) { state }
         if (currentSnapshot.wanSession.transportMode != StreamingTransportMode.SECURE_WAN_INTERNET) {
             return synchronized(lock) {
@@ -1076,6 +1079,22 @@ class AndroidGamingCoordinator(
                         statusMessage = "Switch to Remote Internet Streaming mode first."
                     ),
                     diagnostic = "Switch mode to Remote Internet Streaming before launching WAN desktop."
+                )
+                state
+            }
+        }
+
+        val trimmedKey = expectedPeerPublicKey?.trim().orEmpty()
+        if (trimmedKey.isNotEmpty() && !WanRemoteManager.isValidPeerPublicKey(trimmedKey)) {
+            return synchronized(lock) {
+                state = state.copy(
+                    wanSession = state.wanSession.copy(
+                        tunnelState = WanTunnelState.ERROR,
+                        routeType = WanRouteType.UNREACHABLE,
+                        peerIdentityVerified = false,
+                        statusMessage = "Invalid overlay Peer PublicKey format."
+                    ),
+                    diagnostic = "Invalid overlay Peer PublicKey format; verify Tailscale/WireGuard nodekey."
                 )
                 state
             }
@@ -1129,7 +1148,8 @@ class AndroidGamingCoordinator(
             config = cfg,
             sessionToken = tok,
             overlayIp = overlayIp,
-            profilePreset = currentSnapshot.wanSession.profilePreset.wireName
+            profilePreset = currentSnapshot.wanSession.profilePreset.wireName,
+            peerPublicKey = trimmedKey.ifEmpty { null }
         )
         if (authRes is ControlPlaneResult.Failure) {
             val isRevokedOrDisabled = authRes.httpStatus == 401 || authRes.httpStatus == 403
@@ -1204,6 +1224,8 @@ class AndroidGamingCoordinator(
                             lastMeasuredRttMs = probe.rttMs,
                             wanSession = state.wanSession.copy(
                                 hostOverlayIp = overlayIp,
+                                peerPublicKey = trimmedKey,
+                                peerIdentityVerified = trimmedKey.isNotEmpty() || info.paired,
                                 hostOnline = true,
                                 remoteAccessAuthorized = true,
                                 tunnelState = connectedTunnel,
@@ -1299,18 +1321,68 @@ class AndroidGamingCoordinator(
         state
     }
 
-    fun disconnectWanRemote(): GamingUiSnapshot = synchronized(lock) {
+    fun updateWanDataLimits(
+        maxMobileBitrateKbps: Int,
+        mobileDataCapGb: Double
+    ): GamingUiSnapshot = synchronized(lock) {
+        val boundedBitrate = maxMobileBitrateKbps.coerceIn(1_500, 30_000)
+        val boundedCap = mobileDataCapGb.coerceIn(0.2, 50.0)
+        val currentWan = state.wanSession
+        val effectiveBitrate = if (currentWan.overlayReadiness.isMeteredMobileData) {
+            currentWan.currentBitrateKbps.coerceAtMost(boundedBitrate)
+        } else {
+            currentWan.currentBitrateKbps
+        }
         state = state.copy(
-            activeStreamPackage = null,
-            wanSession = state.wanSession.copy(
-                tunnelState = WanTunnelState.DISCONNECTED,
-                routeType = WanRouteType.UNREACHABLE,
-                remoteAccessAuthorized = false,
-                statusMessage = WanTunnelState.DISCONNECTED.statusMessage()
+            wanSession = currentWan.copy(
+                maxMobileBitrateKbps = boundedBitrate,
+                mobileDataCapGb = boundedCap,
+                currentBitrateKbps = effectiveBitrate
             ),
-            diagnostic = WanTunnelState.DISCONNECTED.statusMessage()
+            diagnostic = "Updated WAN mobile limits: max=${boundedBitrate / 1000.0} Mbps, cap=$boundedCap GB."
         )
         state
+    }
+
+    fun reconnectWanRemote(): GamingUiSnapshot {
+        synchronized(lock) {
+            state = state.copy(
+                wanSession = state.wanSession.copy(
+                    tunnelState = WanTunnelState.RECONNECTING,
+                    statusMessage = WanTunnelState.RECONNECTING.statusMessage()
+                )
+            )
+        }
+        val refreshed = refreshWanControlPlaneStatus()
+        val overlayIp = refreshed.wanSession.hostOverlayIp
+        val peerKey = refreshed.wanSession.peerPublicKey.ifBlank { null }
+        if (refreshed.wanSession.transportMode == StreamingTransportMode.SECURE_WAN_INTERNET &&
+            overlayIp.isNotBlank() &&
+            refreshed.wanSession.remoteAccessAuthorized
+        ) {
+            return authorizeAndLaunchWanDesktop(overlayIp, peerKey)
+        }
+        return refreshed
+    }
+
+    fun disconnectWanRemote(): GamingUiSnapshot {
+        val (cfg, tok) = synchronized(lock) { cpEndpointConfig to cpSessionToken }
+        if (cfg != null && !tok.isNullOrBlank()) {
+            controlPlaneClient.disconnectWanSession(cfg, tok)
+        }
+        return synchronized(lock) {
+            state = state.copy(
+                activeStreamPackage = null,
+                wanSession = state.wanSession.copy(
+                    tunnelState = WanTunnelState.DISCONNECTED,
+                    routeType = WanRouteType.UNREACHABLE,
+                    remoteAccessAuthorized = false,
+                    statusMessage = WanTunnelState.DISCONNECTED.statusMessage()
+                ),
+                diagnostic = WanTunnelState.DISCONNECTED.statusMessage()
+            )
+            state
+        }
     }
 
     private fun parseWanRouteType(raw: String): WanRouteType = when (raw.trim().lowercase()) {

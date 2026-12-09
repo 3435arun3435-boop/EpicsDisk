@@ -689,21 +689,38 @@ class ControlPlaneApiClient(
         config: ControlPlaneEndpointConfig,
         sessionToken: String,
         overlayIp: String,
-        profilePreset: String = "balanced"
+        profilePreset: String = "balanced",
+        peerPublicKey: String? = null
     ): ControlPlaneResult<Map<String, Any?>> {
-        val body = SimpleJson.stringifyObject(
-            mapOf(
-                "overlay_ip" to overlayIp.trim(),
-                "streaming_mode" to "secure_wan",
-                "profile_preset" to profilePreset
-            )
+        val payload = linkedMapOf<String, Any?>(
+            "overlay_ip" to overlayIp.trim(),
+            "streaming_mode" to "secure_wan",
+            "profile_preset" to profilePreset
         )
+        peerPublicKey?.trim()?.takeIf { it.isNotEmpty() }?.let {
+            payload["peer_public_key"] = it
+        }
+        val body = SimpleJson.stringifyObject(payload)
         return callJson(
             config,
             "POST",
             "/api/v1/wan/authorize-session",
             sessionToken,
             body,
+            listOf(sessionToken)
+        )
+    }
+
+    fun disconnectWanSession(
+        config: ControlPlaneEndpointConfig,
+        sessionToken: String
+    ): ControlPlaneResult<Map<String, Any?>> {
+        return callJson(
+            config,
+            "POST",
+            "/api/v1/wan/disconnect",
+            sessionToken,
+            "{}",
             listOf(sessionToken)
         )
     }

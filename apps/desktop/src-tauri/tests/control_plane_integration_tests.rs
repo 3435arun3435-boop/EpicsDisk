@@ -300,6 +300,25 @@ async fn desktop_bridge_end_to_end_pinned_tls_pairing_sessions_permissions_revoc
     assert!(wan_after.remote_access_enabled);
     assert!(wan_after.authorized_for_wan);
 
+    // Authorize WAN session with overlay IP & peer public key, then disconnect cleanly
+    let wan_auth = bridge
+        .authorize_wan_session(
+            "100.88.10.10".to_string(),
+            Some(nexadesk_host_manager::wan::WanProfilePreset::HighQuality),
+            Some("nodekey:0123456789abcdef0123456789abcdef".to_string()),
+        )
+        .await
+        .expect("authorize wan session over TLS");
+    assert!(wan_auth.authorized);
+    assert!(wan_auth.peer_identity_verified);
+    assert_eq!(wan_auth.desktop_target_app, "Desktop");
+
+    let wan_disc = bridge
+        .disconnect_wan_session(None)
+        .await
+        .expect("disconnect wan session");
+    assert!(wan_disc.active_wan_session_id.is_none());
+
     // Disable cleanly before disconnect/revoke checks
     let _ = bridge
         .update_wan_config(None, false, None, None)

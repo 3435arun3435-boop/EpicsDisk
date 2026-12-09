@@ -103,6 +103,9 @@ fun NexaDeskClientApp(
     onSelectWanProfile: (WanProfilePreset) -> Unit = {},
     onRefreshWanStatus: () -> Unit = {},
     onAuthorizeWanDesktop: (String) -> Unit = {},
+    onAuthorizeWanDesktopWithKey: (String, String?) -> Unit = { ip, _ -> onAuthorizeWanDesktop(ip) },
+    onReconnectWanRemote: () -> Unit = {},
+    onUpdateWanLimits: (Int, Double) -> Unit = { _, _ -> },
     onDisconnectWanRemote: () -> Unit = {}
 ) {
     var selectedTab by remember { mutableIntStateOf(0) }
@@ -110,6 +113,9 @@ fun NexaDeskClientApp(
     var manualError by remember { mutableStateOf<String?>(null) }
     var wanOverlayIp by remember(snapshot.wanSession.hostOverlayIp) {
         mutableStateOf(snapshot.wanSession.hostOverlayIp)
+    }
+    var wanPeerKey by remember(snapshot.wanSession.peerPublicKey) {
+        mutableStateOf(snapshot.wanSession.peerPublicKey)
     }
     var wanOverlayError by remember { mutableStateOf<String?>(null) }
     var cpQrUri by remember { mutableStateOf("") }
@@ -245,11 +251,19 @@ fun NexaDeskClientApp(
                                 )
                                 Text(wan.statusMessage, style = MaterialTheme.typography.bodySmall)
                                 Text(
-                                    "VPN Overlay Permission: ${if (wan.overlayReadiness.vpnPermissionGranted) "Granted" else "Not granted"} | Metered Mobile Data: ${if (wan.overlayReadiness.isMeteredMobileData) "Yes (Cap ${wan.maxMobileBitrateKbps / 1000} Mbps)" else "No"}",
+                                    wan.overlayReadiness.providerNote,
                                     style = MaterialTheme.typography.labelSmall
                                 )
                                 Text(
-                                    "Bitrate: ${wan.currentBitrateKbps / 1000.0} Mbps | Est: $estGbHr GB/hr | Session: ${wan.estimatedSessionGb} / ${wan.mobileDataCapGb} GB",
+                                    "VPN Consent: ${if (wan.overlayReadiness.vpnPermissionGranted) "Granted" else "Not granted"} | Tunnel Active: ${if (wan.overlayReadiness.overlayInterfaceActive) "Yes" else "No (External Tailscale/WireGuard required)"} | Metered Mobile Data: ${if (wan.overlayReadiness.isMeteredMobileData) "Yes (Cap ${wan.maxMobileBitrateKbps / 1000} Mbps)" else "No"}",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                                Text(
+                                    "Bitrate: ${wan.currentBitrateKbps / 1000.0} Mbps | Est: $estGbHr GB/hr | Session: ${wan.estimatedSessionGb} / ${wan.mobileDataCapGb} GB (${wan.sessionDurationSecs}s)",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                                Text(
+                                    "RTT: ${wan.lastRttMs?.let { "${it.toInt()} ms" } ?: "N/A"} | Jitter: ${wan.jitterMs?.let { "$it ms" } ?: "N/A"} | Loss: ${wan.packetLossPct?.let { "$it%" } ?: "N/A"} | Peer Auth: ${if (wan.peerIdentityVerified) "Verified" else "Unverified"}",
                                     style = MaterialTheme.typography.labelSmall
                                 )
                                 wan.dataCapWarning?.let { warn ->
@@ -268,15 +282,38 @@ fun NexaDeskClientApp(
                                         )
                                     }
                                 }
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(
+                                        1.5 to "1.5 GB Cap",
+                                        2.5 to "2.5 GB Cap",
+                                        5.0 to "5.0 GB Cap"
+                                    ).forEach { (capGb, label) ->
+                                        FilterChip(
+                                            selected = wan.mobileDataCapGb == capGb,
+                                            onClick = { onUpdateWanLimits(wan.maxMobileBitrateKbps, capGb) },
+                                            label = { Text(label) }
+                                        )
+                                    }
+                                }
                                 OutlinedTextField(
                                     value = wanOverlayIp,
                                     onValueChange = {
                                         wanOverlayIp = it
                                         wanOverlayError = null
                                     },
-                                    label = { Text("Host Overlay Tailscale/WireGuard IP (100.64.0.0/10)") },
+                                    label = { Text("Host Overlay IPv4 (100.64.0.0/10) or IPv6 ULA (fd7a:...)") },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth().testTag("wan_overlay_ip_input")
+                                )
+                                OutlinedTextField(
+                                    value = wanPeerKey,
+                                    onValueChange = {
+                                        wanPeerKey = it
+                                        wanOverlayError = null
+                                    },
+                                    label = { Text("Expected Peer PublicKey (e.g. nodekey:...)") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth().testTag("wan_peer_key_input")
                                 )
                                 wanOverlayError?.let { err ->
                                     Text(err, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -287,13 +324,22 @@ fun NexaDeskClientApp(
                                         enabled = wanOverlayIp.isNotBlank(),
                                         onClick = {
                                             when (val v = WanRemoteManager.validateOverlayIp(wanOverlayIp)) {
-                                                is HostAddressValidation.Valid -> onAuthorizeWanDesktop(v.normalizedIp)
+                                                is HostAddressValidation.Valid -> {
+                                                    if (wanPeerKey.isNotBlank() && !WanRemoteManager.isValidPeerPublicKey(wanPeerKey)) {
+                                                        wanOverlayError = "Invalid peer PublicKey format."
+                                                    } else {
+                                                        onAuthorizeWanDesktopWithKey(v.normalizedIp, wanPeerKey.trim().ifBlank { null })
+                                                    }
+                                                }
                                                 is HostAddressValidation.Invalid -> wanOverlayError = v.reason
                                             }
                                         },
                                         modifier = Modifier.testTag("wan_launch_desktop_button")
                                     ) { Text("Connect Desktop") }
-                                    OutlinedButton(onClick = onDisconnectWanRemote) { Text("Disconnect") }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedButton(onClick = onReconnectWanRemote) { Text("Reconnect WAN") }
+                                    OutlinedButton(onClick = onDisconnectWanRemote) { Text("Disconnect WAN") }
                                 }
                             }
                         }

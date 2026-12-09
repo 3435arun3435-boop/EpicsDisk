@@ -950,6 +950,89 @@ impl DesktopControlPlaneBridge {
             )
         })
     }
+
+    pub async fn authorize_wan_session(
+        &self,
+        overlay_ip: String,
+        profile_preset: Option<WanProfilePreset>,
+        peer_public_key: Option<String>,
+    ) -> Result<ControlPlaneWanAuthOutcomeView, BridgeError> {
+        let (mut client, admin, sess_opt) = self.build_client()?;
+        let sess_tok = sess_opt.ok_or_else(|| {
+            BridgeError::custom(
+                "unauthorized",
+                "No paired session token stored in desktop bridge",
+                false,
+            )
+        })?;
+        let trimmed_ip = overlay_ip.trim();
+        if trimmed_ip.is_empty() {
+            return Err(BridgeError::custom(
+                "bad_request",
+                "overlay_ip cannot be empty",
+                false,
+            ));
+        }
+        let body = json!({
+            "overlay_ip": trimmed_ip,
+            "streaming_mode": "secure_wan",
+            "profile_preset": profile_preset,
+            "peer_public_key": peer_public_key.as_deref().map(str::trim).filter(|s| !s.is_empty()),
+        });
+        let val = client
+            .post_json("/api/v1/wan/authorize-session", Some(&sess_tok), Some(body))
+            .await
+            .map_err(|e| {
+                let be = map_cp_error(e, &[admin.as_deref(), Some(&sess_tok)]);
+                self.record_client_outcome(&client, Some(&be));
+                be
+            })?;
+        self.record_client_outcome(&client, None);
+        serde_json::from_value(val).map_err(|e| {
+            BridgeError::custom(
+                "control_plane_error",
+                format!("Invalid WAN authorize payload: {e}"),
+                false,
+            )
+        })
+    }
+
+    pub async fn disconnect_wan_session(
+        &self,
+        admin_token: Option<String>,
+    ) -> Result<WanHostPolicy, BridgeError> {
+        let (mut client, saved_admin, sess_opt) = self.build_client()?;
+        let bearer = sess_opt
+            .clone()
+            .or_else(|| admin_token.and_then(|t| (!t.trim().is_empty()).then_some(t)))
+            .or(saved_admin.clone())
+            .ok_or_else(|| {
+                BridgeError::custom(
+                    "unauthorized",
+                    "Session or admin bearer required to disconnect WAN session",
+                    false,
+                )
+            })?;
+        let val = client
+            .post_json("/api/v1/wan/disconnect", Some(&bearer), Some(json!({})))
+            .await
+            .map_err(|e| {
+                let be = map_cp_error(
+                    e,
+                    &[Some(&bearer), sess_opt.as_deref(), saved_admin.as_deref()],
+                );
+                self.record_client_outcome(&client, Some(&be));
+                be
+            })?;
+        self.record_client_outcome(&client, None);
+        serde_json::from_value(val["wan_policy"].clone()).map_err(|e| {
+            BridgeError::custom(
+                "control_plane_error",
+                format!("Invalid WAN disconnect payload: {e}"),
+                false,
+            )
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -958,4 +1041,17 @@ pub struct ControlPlaneWanStatusView {
     pub authorized_for_wan: bool,
     pub wan_policy: WanHostPolicy,
     pub diagnostics: WanDiagnosticReport,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ControlPlaneWanAuthOutcomeView {
+    pub ok: bool,
+    pub authorized: bool,
+    pub device_id: String,
+    pub session_id: String,
+    pub overlay_ip: String,
+    pub peer_identity_verified: bool,
+    pub desktop_target_app: String,
+    pub estimated_gb_per_hour: f64,
+    pub sunshine_web_ui_locked_localhost: bool,
 }

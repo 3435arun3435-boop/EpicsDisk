@@ -68,3 +68,37 @@ export function formatWanRouteMessage(routeType: string, hostOnline: boolean): s
 export function modeWorksOffline(mode: StreamingTransportMode): boolean {
   return mode === "usb_wired" || mode === "local_wifi";
 }
+
+export function isValidOverlayEndpoint(rawIp: string): { ok: boolean; normalized: string; error?: string } {
+  const trimmed = rawIp.trim();
+  if (!trimmed) {
+    return { ok: false, normalized: "", error: "Overlay endpoint cannot be empty." };
+  }
+  const v4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(trimmed);
+  if (v4) {
+    const octets = v4.slice(1).map((n) => Number(n));
+    if (octets.some((o) => o < 0 || o > 255)) {
+      return { ok: false, normalized: trimmed, error: "IPv4 octet out of range." };
+    }
+    if (octets[0] === 100 && octets[1] >= 64 && octets[1] <= 127) {
+      return { ok: true, normalized: trimmed };
+    }
+    return {
+      ok: false,
+      normalized: trimmed,
+      error: "WAN requires encrypted overlay CGNAT (100.64.0.0/10) or IPv6 ULA (fd00::/8), never public/LAN IPs.",
+    };
+  }
+  const lower = trimmed.toLowerCase();
+  if (lower.includes(":") && /^[0-9a-f:]+$/.test(lower)) {
+    if (lower.startsWith("fd") && lower !== "::1") {
+      return { ok: true, normalized: lower };
+    }
+    return {
+      ok: false,
+      normalized: lower,
+      error: "Public/link-local IPv6 blocked; use Tailscale/WireGuard IPv6 ULA (fd00::/8).",
+    };
+  }
+  return { ok: false, normalized: trimmed, error: "Invalid overlay IPv4/IPv6 format." };
+}

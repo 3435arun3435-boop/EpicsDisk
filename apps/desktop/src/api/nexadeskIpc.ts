@@ -9,6 +9,7 @@ import type {
   ControlPlanePairingOutcome,
   ControlPlaneSessionView,
   ControlPlaneStatusSnapshot,
+  ControlPlaneWanAuthOutcomeView,
   ControlPlaneWanStatusView,
   DesktopAudioAuditReport,
   DesktopConfirmPairingInput,
@@ -248,5 +249,28 @@ export function updateControlPlaneWanConfig(
     remoteAccessEnabled,
     defaultProfile: defaultProfile ?? null,
     maxMobileBitrateKbps: maxMobileBitrateKbps ?? null,
+  });
+}
+
+export function authorizeControlPlaneWanSession(
+  overlayIp: string,
+  profilePreset?: WanProfilePreset,
+  peerPublicKey?: string
+): Promise<ControlPlaneWanAuthOutcomeView> {
+  return invoke<ControlPlaneWanAuthOutcomeView>(
+    "authorize_control_plane_wan_session",
+    {
+      overlayIp,
+      profilePreset: profilePreset ?? null,
+      peerPublicKey: peerPublicKey ?? null,
+    }
+  );
+}
+
+export function disconnectControlPlaneWanSession(
+  adminToken?: string
+): Promise<WanHostPolicy> {
+  return invoke<WanHostPolicy>("disconnect_control_plane_wan_session", {
+    adminToken: adminToken ?? null,
   });
 }

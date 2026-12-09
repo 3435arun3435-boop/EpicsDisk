@@ -79,7 +79,7 @@ data class AndroidOverlayReadiness(
     val overlayInterfaceActive: Boolean = false,
     val isMeteredMobileData: Boolean = false,
     val clientInternetAvailable: Boolean = false,
-    val providerNote: String = "Overlay VPN permission not yet checked or granted."
+    val providerNote: String = "Passive VPN check only — encrypted WireGuard/Tailscale tunnel not yet active."
 )
 
 data class WanSessionState(
@@ -88,6 +88,8 @@ data class WanSessionState(
     val tunnelState: WanTunnelState = WanTunnelState.DISABLED,
     val routeType: WanRouteType = WanRouteType.UNREACHABLE,
     val hostOverlayIp: String = "",
+    val peerPublicKey: String = "",
+    val peerIdentityVerified: Boolean = false,
     val hostOnline: Boolean = false,
     val remoteAccessAuthorized: Boolean = false,
     val currentBitrateKbps: Int = WanProfilePreset.BALANCED.bitrateKbps,
@@ -135,9 +137,20 @@ object WanRemoteManager {
             is HostAddressValidation.Valid -> {
                 if (v.isTrustedVpnCgnat) v
                 else HostAddressValidation.Invalid(
-                    "Remote Internet (WAN) mode requires a private encrypted overlay CGNAT IP (100.64.0.0/10), never raw public/LAN IP '${v.normalizedIp}'."
+                    "Remote Internet (WAN) mode requires a private encrypted overlay address (100.64.0.0/10 or fd00::/8 ULA), never raw public/LAN IP '${v.normalizedIp}'."
                 )
             }
+        }
+    }
+
+    fun isValidPeerPublicKey(rawKey: String?): Boolean {
+        val t = rawKey?.trim().orEmpty()
+        if (t.length < 16 || t.any { it.isWhitespace() }) return false
+        return if (t.startsWith("nodekey:")) {
+            val hex = t.removePrefix("nodekey:")
+            hex.length >= 16 && hex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }
+        } else {
+            t.length >= 20 && t.all { it.isLetterOrDigit() || it in listOf('+', '/', '=', ':', '-', '_') }
         }
     }
 

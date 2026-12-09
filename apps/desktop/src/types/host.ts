@@ -550,3 +550,15 @@ export interface ControlPlaneWanStatusView {
   wan_policy: WanHostPolicy;
   diagnostics: WanDiagnosticReport;
 }
+
+export interface ControlPlaneWanAuthOutcomeView {
+  ok: boolean;
+  authorized: boolean;
+  device_id: string;
+  session_id: string;
+  overlay_ip: string;
+  peer_identity_verified: boolean;
+  desktop_target_app: string;
+  estimated_gb_per_hour: number;
+  sunshine_web_ui_locked_localhost: boolean;
+}

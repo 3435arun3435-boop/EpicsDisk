@@ -370,6 +370,7 @@ internal class LocalControlPlaneTlsTestServer(
         if (method == "POST" && path == "/api/v1/wan/authorize-session") {
             val req = SimpleJson.parseObject(reqBody) ?: emptyMap()
             val reqIp = (req["overlay_ip"] as? String).orEmpty().trim()
+            val peerKey = (req["peer_public_key"] as? String)?.trim()
             synchronized(lock) {
                 val sess = sessions.values.firstOrNull { it["_token"] == bearer && it["state"] == "active" }
                     ?: return 401 to """{"message":"Unauthorized session"}"""
@@ -378,22 +379,35 @@ internal class LocalControlPlaneTlsTestServer(
                 if (!wanRemoteAccessEnabled) {
                     return 403 to """{"message":"Remote Internet access is disabled by default on host"}"""
                 }
-                val parts = reqIp.split(".")
-                val first = parts.getOrNull(0)?.toIntOrNull()
-                val second = parts.getOrNull(1)?.toIntOrNull()
-                if (parts.size != 4 || first != 100 || second == null || second !in 64..127) {
-                    return 400 to """{"message":"Raw public/LAN IP rejected; requires 100.64.0.0/10 overlay IP"}"""
+                if (peerKey != null && peerKey.length < 16) {
+                    return 400 to """{"message":"Invalid peer_public_key format"}"""
+                }
+                val isOverlayV4 = reqIp.split(".").let { parts ->
+                    parts.size == 4 && parts[0].toIntOrNull() == 100 && (parts[1].toIntOrNull() in 64..127)
+                }
+                val isOverlayV6 = reqIp.contains(":") && reqIp.lowercase().startsWith("fd") && reqIp != "::1"
+                if (!isOverlayV4 && !isOverlayV6) {
+                    return 400 to """{"message":"Raw public/LAN IP rejected; requires 100.64.0.0/10 or fd00::/8 overlay address"}"""
                 }
                 return 200 to SimpleJson.stringifyObject(
                     mapOf(
                         "ok" to true,
                         "authorized" to true,
                         "overlay_ip" to reqIp,
+                        "peer_identity_verified" to (peerKey != null),
                         "route_type" to wanRouteType,
                         "target_app" to "Desktop",
                         "gb_per_hour_estimate" to 2.25
                     )
                 )
+            }
+        }
+        if (method == "POST" && path == "/api/v1/wan/disconnect") {
+            synchronized(lock) {
+                val sess = sessions.values.firstOrNull { it["_token"] == bearer && it["state"] == "active" }
+                    ?: return 401 to """{"message":"Unauthorized WAN disconnect"}"""
+                sess["wan_disconnected"] = true
+                return 200 to """{"ok":true,"disconnected":true}"""
             }
         }
         return 404 to """{"message":"Not found"}"""

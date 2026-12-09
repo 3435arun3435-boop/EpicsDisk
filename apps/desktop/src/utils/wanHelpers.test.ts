@@ -4,6 +4,7 @@ import {
   estimateGbPerHour,
   estimateSessionGb,
   formatWanRouteMessage,
+  isValidOverlayEndpoint,
   modeWorksOffline,
   WAN_PROFILES,
 } from "./wanHelpers.ts";
@@ -27,4 +28,12 @@ test("formats Direct vs Encrypted Relay vs Unreachable messages accurately", () 
   assert.equal(formatWanRouteMessage("encrypted_relay", true), "Relay connection in use.");
   assert.equal(formatWanRouteMessage("unreachable", true), "Encrypted WAN route unreachable.");
   assert.equal(formatWanRouteMessage("direct_peer_to_peer", false), "Host offline or overlay disconnected.");
+});
+
+test("validates encrypted IPv4 CGNAT and IPv6 ULA endpoints while blocking public IPs", () => {
+  assert.equal(isValidOverlayEndpoint("100.88.10.10").ok, true);
+  assert.equal(isValidOverlayEndpoint("fd7a:115c:a1e0::42").ok, true);
+  assert.equal(isValidOverlayEndpoint("49.205.12.88").ok, false);
+  assert.equal(isValidOverlayEndpoint("2001:4860:4860::8888").ok, false);
+  assert.equal(isValidOverlayEndpoint("192.168.1.10").ok, false);
 });

@@ -5,6 +5,8 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Handler
 import android.os.Looper
+import java.net.Inet6Address
+import java.net.InetAddress
 
 enum class DiscoverySource {
     NSD_MDNS,
@@ -48,6 +50,31 @@ object HostAddressValidator {
     fun validate(rawIp: String, allowApprovedPublic: Boolean = false): HostAddressValidation {
         val trimmed = rawIp.trim()
         if (trimmed.isEmpty()) return HostAddressValidation.Invalid("Host IP cannot be empty.")
+
+        if (trimmed.contains(':')) {
+            val bare = trimmed.removePrefix("[").removeSuffix("]")
+            if (!Regex("^[0-9a-fA-F:]+$").matches(bare)) {
+                return HostAddressValidation.Invalid("Invalid IPv6 literal: '$trimmed'.")
+            }
+            val parsed = runCatching { InetAddress.getByName(bare) as? Inet6Address }.getOrNull()
+                ?: return HostAddressValidation.Invalid("Malformed IPv6 address: '$trimmed'.")
+            val bytes = parsed.address
+            val firstByte = bytes[0].toInt() and 0xFF
+            if (parsed.isAnyLocalAddress || parsed.isLoopbackAddress || parsed.isMulticastAddress || parsed.isLinkLocalAddress) {
+                return HostAddressValidation.Invalid("Loopback, link-local, or multicast IPv6 '$bare' cannot target remote host.")
+            }
+            val isOverlayUla = firstByte == 0xFD
+            if (isOverlayUla) {
+                return HostAddressValidation.Valid(bare.lowercase(), true)
+            }
+            if (allowApprovedPublic) {
+                return HostAddressValidation.Valid(bare.lowercase(), false)
+            }
+            return HostAddressValidation.Invalid(
+                "Public IPv6 '$bare' blocked unless using encrypted WireGuard/Tailscale overlay (fd00::/8) or explicit approval."
+            )
+        }
+
         val match = ipv4Regex.matchEntire(trimmed)
             ?: return HostAddressValidation.Invalid("Invalid IPv4 format: '$trimmed'.")
         val octets = match.groupValues.drop(1).map { it.toIntOrNull() ?: -1 }

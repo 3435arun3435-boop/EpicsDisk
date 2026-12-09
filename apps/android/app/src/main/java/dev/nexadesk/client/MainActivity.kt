@@ -245,10 +245,19 @@ class MainActivity : ComponentActivity() {
                     onAuthorizeWanDesktop = { overlayIp ->
                         runBackground { coordinator.authorizeAndLaunchWanDesktop(overlayIp) }
                     },
+                    onAuthorizeWanDesktopWithKey = { overlayIp, peerKey ->
+                        runBackground { coordinator.authorizeAndLaunchWanDesktop(overlayIp, peerKey) }
+                    },
+                    onReconnectWanRemote = {
+                        runBackground { coordinator.reconnectWanRemote() }
+                    },
+                    onUpdateWanLimits = { maxBitrateKbps, capGb ->
+                        publishOnMain(coordinator.updateWanDataLimits(maxBitrateKbps, capGb))
+                    },
                     onDisconnectWanRemote = {
                         touchController.releaseAllHeldInputs()
                         controllerBridge.releaseAllControllersZero()
-                        publishOnMain(coordinator.disconnectWanRemote())
+                        runBackground { coordinator.disconnectWanRemote() }
                     }
                 )
             }

@@ -199,13 +199,19 @@ class WanStreamingAndRegressionTest {
         assertEquals(4.5, WanRemoteManager.estimatedGbPerHour(10_000), 0.001)
         assertEquals(1.125, WanRemoteManager.estimatedSessionGb(5_000, 1_800), 0.001)
 
-        // Overlay CGNAT 100.64.0.0/10 strict validation (rejects raw public/LAN IPs)
+        // Overlay CGNAT 100.64.0.0/10 AND Tailscale/WireGuard IPv6 ULA fd00::/8 strict validation
         assertTrue(WanRemoteManager.validateOverlayIp("8.8.8.8") is HostAddressValidation.Invalid)
         assertTrue(WanRemoteManager.validateOverlayIp("192.168.1.10") is HostAddressValidation.Invalid)
         assertTrue(WanRemoteManager.validateOverlayIp("100.63.0.1") is HostAddressValidation.Invalid)
+        assertTrue(WanRemoteManager.validateOverlayIp("2001:4860:4860::8888") is HostAddressValidation.Invalid)
+        assertTrue(WanRemoteManager.validateOverlayIp("fe80::1") is HostAddressValidation.Invalid)
         assertTrue(WanRemoteManager.validateOverlayIp("100.64.0.1") is HostAddressValidation.Valid)
         assertTrue(WanRemoteManager.validateOverlayIp("100.88.10.10") is HostAddressValidation.Valid)
         assertTrue(WanRemoteManager.validateOverlayIp("100.127.255.254") is HostAddressValidation.Valid)
+        assertTrue(WanRemoteManager.validateOverlayIp("fd7a:115c:a1e0::42") is HostAddressValidation.Valid)
+
+        assertTrue(WanRemoteManager.isValidPeerPublicKey("nodekey:0123456789abcdef0123456789abcdef"))
+        assertFalse(WanRemoteManager.isValidPeerPublicKey("bad"))
 
         // Desktop app resolution
         val resolved = WanRemoteManager.resolveDesktopAppEntry(
@@ -304,16 +310,33 @@ class WanStreamingAndRegressionTest {
             assertEquals(WanRouteType.UNREACHABLE, unreachableSnap.wanSession.routeType)
             assertEquals(0, launcher.launchCount)
 
-            // 4. Reachable overlay host + Desktop app target launches via Peer Relay cleanly
-            transport.reachableIps = setOf("100.88.10.10")
-            val launched = coord.authorizeAndLaunchWanDesktop("100.88.10.10")
+            // 4. Reachable overlay host + valid Peer PublicKey + Desktop app launches cleanly
+            transport.reachableIps = setOf("100.88.10.10", "fd7a:115c:a1e0::42")
+            val validPeerKey = "nodekey:0123456789abcdef0123456789abcdef"
+            val badKeySnap = coord.authorizeAndLaunchWanDesktop("100.88.10.10", "bad")
+            assertEquals(WanTunnelState.ERROR, badKeySnap.wanSession.tunnelState)
+            assertEquals(0, launcher.launchCount)
+
+            val launched = coord.authorizeAndLaunchWanDesktop("100.88.10.10", validPeerKey)
             assertEquals(WanTunnelState.CONNECTED_RELAYED, launched.wanSession.tunnelState)
             assertEquals(WanRouteType.PEER_RELAY, launched.wanSession.routeType)
+            assertTrue(launched.wanSession.peerIdentityVerified)
             assertEquals(1, launcher.launchCount)
             assertEquals("Desktop", launcher.lastLaunchedApp?.title)
             assertEquals("100.88.10.10", launcher.lastLaunchedHost?.ipAddress)
 
-            // 5. Disconnect stops session safely
+            // 4b. Reconnect & IPv6 overlay peer flow
+            coord.updateWanDataLimits(4_000, 1.5)
+            val reconnected = coord.reconnectWanRemote()
+            assertEquals(WanTunnelState.CONNECTED_RELAYED, reconnected.wanSession.tunnelState)
+            assertEquals(2, launcher.launchCount)
+
+            val v6Launched = coord.authorizeAndLaunchWanDesktop("fd7a:115c:a1e0::42", validPeerKey)
+            assertEquals(WanTunnelState.CONNECTED_RELAYED, v6Launched.wanSession.tunnelState)
+            assertEquals(3, launcher.launchCount)
+            assertEquals("fd7a:115c:a1e0::42", launcher.lastLaunchedHost?.ipAddress)
+
+            // 5. Disconnect stops session safely across Control Plane /api/v1/wan/disconnect
             val stopped = coord.disconnectWanRemote()
             assertEquals(WanTunnelState.DISCONNECTED, stopped.wanSession.tunnelState)
             assertNull(stopped.activeStreamPackage)
@@ -334,7 +357,7 @@ class WanStreamingAndRegressionTest {
             val revokedAttempt = coord.authorizeAndLaunchWanDesktop("100.88.10.10")
             assertEquals(WanTunnelState.DISABLED, revokedAttempt.wanSession.tunnelState)
             assertFalse(revokedAttempt.wanSession.remoteAccessAuthorized)
-            assertEquals(1, launcher.launchCount)
+            assertEquals(3, launcher.launchCount)
         }
     }
 }
