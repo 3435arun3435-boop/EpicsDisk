@@ -3,6 +3,7 @@
 **Reconciliation Date:** 2026-12-09 *(preserving Phase 1–4 historical audit findings)*  
 **Repository:** `3435arun3435-boop/EpicsDisk` (`https://github.com/3435arun3435-boop/EpicsDisk`)  
 **Current Integration Branch:** `phase-8/secure-wan-remote-streaming` *(branched cleanly from `phase-7/gaming-baseline-and-client-integration` @ `ac0ed5d`)*  
+**Verified Baseline Commit & CI:** [`dfafdb83be47924cff32d6f1c1fa1543f712d290`](https://github.com/3435arun3435-boop/EpicsDisk/commit/dfafdb83be47924cff32d6f1c1fa1543f712d290) / CI Run [`#48204321439`](https://github.com/3435arun3435-boop/EpicsDisk/actions/runs/48204321439) (`4/4` jobs `completed / success`)  
 **Preserved Frozen Reference:** Tag `phase-2-frozen-2026-11-29` / `phase-2/final-poc-closeout` @ `10bcb2c` (`main` @ `6af6d4e`; `phase-3/native-host-manager` @ `949de0e`)  
 **Production Readiness Flag:** **`NOT PRODUCTION READY` (`production_ready = false`)**
 
@@ -18,7 +19,7 @@ Previous snapshots of this document dated `2026-12-04` stated that Phases 6 & 7 
 - **Phase 4 & 5 (`phase-4/*`, `phase-5/controller-gaming`):** **SOFTWARE VERIFIED / PHYSICAL & APPLE HW `PENDING/BLOCKED`** — `crates/client-core/` (`13/13`), `crates/controller-core/` (`5/5` — 8-slot capacity, radial deadzone, zero kernel coupling; production `VIIPER` driver `Unavailable` / `V-1` `PENDING APPROVAL`), Android client (`apps/android/`, `26/26` JUnit4 + `app-debug.apk`), macOS client shell (`apps/macos/`, `2/2` Rust + `3/3` TS + CI `macos-latest` `swiftc -typecheck`; physical Apple hardware execution `BLOCKED`).
 - **Phase 6 (`phase-6/secure-control-plane-mvp`, `phase-6/telemetry-soak-hardening`):** **SERVER + CLIENT TLS IMPLEMENTED / PHYSICAL RE-TESTS `PENDING`** — Real `services/control-plane/` Rust HTTPS (`rustls`) + SQLite WAL backend (`9/9` crate tests PASS), pinned TLS bridges on Desktop & Android, `SW-BUG-01..03` PowerShell soak telemetry hardening (`20/20` Pester, `51/51` GamingLauncher).
 - **Phase 7 (`phase-7/gaming-baseline-and-client-integration`):** **SBOM/HYGIENE AUTOMATED / SIGNING, ROOT `LICENSE`, & 60-MIN SOAK `PENDING`** — `583`-component deterministic SBOM (`generate_workspace_sbom.py --check`), `Check-NexaDesk-ReleaseHygiene.ps1`, `New-NexaDesk-ReleaseManifest.ps1`. Desktop `bundle.active: false` remains intentionally disabled until signing & root license decision (`GPL-3.0` impact on `Sunshine`) are resolved by owner.
-- **Phase 8 (`phase-8/secure-wan-remote-streaming`):** **SOFTWARE & LOOPBACK TLS VERIFIED / CROSS-NETWORK CELLULAR WAN `PENDING APPROVAL`** — Preserved Local USB & offline Local Wi-Fi untouched; implemented independent Secure WAN mode using `WanTunnelProvider` / `TailscaleOverlayProvider` with cryptographic `PublicKey`/expiry peer verification, dual-stack IPv4 `100.64.0.0/10` + IPv6 ULA `fd00::/8` validation, async `spawn_blocking` Control Plane `/api/v1/wan/*` endpoints, synced Desktop UI (devices list/revoke/authorize/reconnect/disconnect), Android 3-mode UI + adaptive mobile-data estimator (`Bitrate_Mbps * 0.45`). Real PC ISP + Moto G34 mobile data test requires explicit owner approval (`tailscale=NOT_INSTALLED`).
+- **Phase 8 (`phase-8/secure-wan-remote-streaming` @ `dfafdb83`, CI `#48204321439` `4/4` PASS):** **SOFTWARE, SECURITY & WINDOWS TAILSCALE INSTALL VERIFIED / PC SIGN-IN & CROSS-NETWORK WAN `PENDING`** — Preserved Local USB & offline Local Wi-Fi untouched; implemented independent Secure WAN mode (`100.64.0.0/10` + IPv6 `fd00::/8`, `PublicKey`/expiry peer verification, `NeedsLogin` host status detection, Control Plane `/api/v1/wan/*`, synced Desktop & Android controls). Official `Tailscale.Tailscale` v`1.106.4` is now installed cleanly on Windows 11 (`Tailscale` service `Running`, awaiting owner browser sign-in); Moto G34 mobile-data setup & cellular E2E test still require owner approval (`OP-WAN-02..04`).
 
 ---
 
@@ -32,7 +33,7 @@ Previous snapshots of this document dated `2026-12-04` stated that Phases 6 & 7 
 | **Android (`testDebugUnitTest assembleDebug`)** | **26/26 PASSED**, `app-debug.apk` built (`SHA256=011455f4...`) | Real loopback `SSLServerSocket` TLS + mocked Sunshine/launcher; physical phone pending `-ApproveInstall` |
 | **PowerShell Suites (`Pester` + `GamingLauncher`)** | **20/20 Pester PASSED** + **51/51 Launcher PASSED** | Verified `adb_devices=R9ZR903SPZB unauthorized`, `sunshine_pid=14016` |
 | **Compliance (`SBOM --check`)** | **583 components PASS** | `production_ready = false`, `desktop_bundle_active = false`, `license_policy = PENDING_OWNER_DECISION` |
-| **Cross-Network Host Preflight** | `Wi-Fi 2 Up (86 Mbps)`: `10.173.87.46` + Jio IPv6 `2409:40f4::`; `tailscale=NOT_INSTALLED`, `wireguard=NOT_INSTALLED` | Strictly read-only preflight; no OS/network/firewall changes made |
+| **Cross-Network Host Preflight** | `Wi-Fi 2 Up (86 Mbps)`: `10.173.x.x` + Jio IPv6 `2409:40f4:...`; `Tailscale v1.106.4` installed (`Running`, `NeedsLogin`) | Official Windows package installed with owner approval; firewall/DNS/gateway unchanged; PC browser login pending |
 
 ---
 
