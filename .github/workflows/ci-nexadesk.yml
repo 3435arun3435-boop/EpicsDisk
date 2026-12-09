@@ -2,7 +2,7 @@ name: NexaDesk Cross-Platform CI
 
 on:
   push:
-    branches: ["phase-4/**", "phase-5/**", "phase-6/**", "phase-7/**", "main"]
+    branches: ["phase-4/**", "phase-5/**", "phase-6/**", "phase-7/**", "phase-8/**", "main"]
   pull_request:
   workflow_dispatch:
 
