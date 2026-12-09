@@ -1,7 +1,7 @@
 # NexaDesk — Remaining Work Register (Dependency-Ordered)
 
 **Last Updated:** 2026-12-09  
-**Active Branch:** `phase-9/engine-contracts`  
+**Active Planning / Implementation Branch:** `phase-10/windows-native-runtime`  
 **Verified Parent Baseline Commit & CI:** `9a43f9a0cdcc16c4ec8940d733cc01cd12f6aa2c` / Run [`#48343215990`](https://github.com/3435arun3435-boop/EpicsDisk/actions/runs/48343215990) (`android-client`, `frontend-clients`, `rust-workspace (windows-latest)` **`success`**; `rust-workspace (macos-latest)` **`cancelled`** by GitHub runner queue; prior `4/4 success`: `#48206949173`)  
 **Overall Release Status:** **`production_ready = false`**
 
@@ -33,3 +33,42 @@
 | **REL-LIC-01** | **PENDING** | `compliance/LICENSE_POLICY.md`, `compliance/DEPENDENCY_LICENSES.csv` | Root `LICENSE` omitted cleanly (`license_policy=PENDING_OWNER_DECISION`); `Cargo.toml` vs `Sunshine` (`GPL-3.0-only`) reconciled in docs | **YES — owner root license decision** | Owner selects repository license model (`GPL-3.0` / separation boundary) |
 | **REL-SIGN-01** | **PENDING** | `apps/desktop/src-tauri/tauri.conf.json` (`bundle.active: false`), `apps/android/app/build.gradle.kts` | Unsigned builds stay CI/dev-only; Windows Authenticode / NSIS-MSI updater signing & Android keystore release signing unconfigured | **YES — signing certs & secrets setup** | Keep `bundle.active: false` & `production_ready=false` until signing & license close |
 | **MAC-HW-01** | **BLOCKED** | `apps/macos/`, `platform/macos/NexaDeskMacBridge.swift` | CI `macos-latest` (`swiftc -typecheck`, Cargo `macos-client`, `npm test/build`) passes; no local Apple hardware / ScreenCaptureKit / Accessibility runtime | External Apple Mac device availability | Re-validate native macOS runtime once physical Apple hardware test bench is ready |
+
+
+---
+
+## 3. Phase 10 Kickoff — Planning Committed, Implementation Not Yet Verified
+
+**Branch:** `phase-10/windows-native-runtime`  
+**Base:** Phase 9 commit `3301b16afcdc287e99df0842f35c43ac03ab332c`  
+**Scope:** Smart Component Manager + Managed Windows Host Runtime  
+**Target:** 30-day engineering MVP milestone (schedule target only)  
+**Implementation status:** **NOT STARTED / NOT VERIFIED** at planning commit.
+
+| Task ID | Status | Planned scope | Acceptance evidence | Owner approval |
+|---|---|---|---|---|
+| **P10-PLAN-01** | **PLANNING COMMITTED** | Phase 10 plan, master execution prompt, acceptance matrix, test plan, 30-day MVP schedule, proposed ADR-0008 | GitHub planning commit on `phase-10/windows-native-runtime`; docs-only change; no Phase 10 implementation tests claimed | No |
+| **P10-CM-01** | **NOT STARTED** | Typed component manifest/catalog/state machine and eligibility validation | Unit tests for signature metadata, version, OS/architecture, dependencies, expiry and license blocking | No for design/tests; production trust-root approval required before production install |
+| **P10-CM-02** | **NOT STARTED** | HTTPS downloader, signature/hash and publisher verification, secure staging | Adversarial URL, redirect, size, hash, signature and archive-path tests | Signing trust-root governance required |
+| **P10-CM-03** | **NOT STARTED** | Transactional install/update/repair/rollback/uninstall | Crash/interruption, atomic promotion, rollback and user-data preservation tests | Explicit approval for changes beyond per-user NexaDesk-owned paths |
+| **P10-HOST-04** | **NOT STARTED** | Per-user interactive runtime supervisor and SID-restricted IPC | Managed process lifecycle, PID-reuse, unmanaged process protection, bounded restart and IPC authorization tests | Separate approval before Windows Service, firewall, registry, driver or privileged system changes |
+| **P10-UI-05** | **NOT STARTED** | Backend-driven Desktop Setup Center | UI integration tests prove state follows backend results | No |
+| **P10-ACCEPT-06** | **NOT STARTED** | Full regression, clean-profile and physical Windows acceptance | CI run + physical evidence report with exact environment and logs | Owner consent before installation on primary PC/device |
+
+### Phase 10 guardrails
+
+1. Preserve the Phase 9 engine contracts, component catalog, ADR-0007 license gate, and existing Host Manager process ownership safeguards.
+2. Keep Component Manager (package lifecycle) separate from Host Manager (running process lifecycle).
+3. Default to per-user install and interactive-session runtime; do not default to Session 0 Windows Service for desktop/media.
+4. No unapproved upstream GPL/AGPL/source-available/paid/driver packages may be bundled or installed.
+5. Do not enable `apps/desktop/src-tauri/tauri.conf.json` `bundle.active`; signing and root license gates remain open.
+6. No firewall, network, registry, service, driver, GPU/HDR, or Android device changes without explicit approval.
+7. Keep `production_ready = false`.
+
+See:
+- [Phase 10 Plan](phase-10/PHASE_10_PLAN.md)
+- [Phase 10 Master Execution Prompt](phase-10/PHASE_10_MASTER_EXECUTION_PROMPT.md)
+- [Phase 10 Acceptance](phase-10/PHASE_10_ACCEPTANCE.md)
+- [Phase 10 Test Plan](phase-10/PHASE_10_TEST_PLAN.md)
+- [30-Day MVP Plan](phase-10/30_DAY_MVP_EXECUTION_PLAN.md)
+- [ADR-0008](decisions/ADR-0008-component-manager-and-per-user-runtime.md)
