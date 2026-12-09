@@ -3,7 +3,8 @@ use nexadesk_client_core::connectivity::{
 };
 use nexadesk_client_core::wan::{
     authorize_wan_session, evaluate_wan_stream_health, validate_wan_overlay_ip,
-    TailscaleOverlayProvider, WanError, WanTunnelProvider,
+    PeerIdentityAssertion, TailscaleOverlayProvider, TunnelConnectOutcome, WanError,
+    WanTunnelProvider,
 };
 use nexadesk_host_manager::capabilities::CapabilityProbe;
 use nexadesk_host_manager::ipc::{
@@ -13,9 +14,9 @@ use nexadesk_host_manager::model::{HostState, WindowsCapabilityReport};
 use nexadesk_host_manager::process::OsProcessController;
 use nexadesk_host_manager::wan::{
     classify_ip_scope, classify_nat_indicator, compute_latency_summary, estimated_gb_for_duration,
-    estimated_gb_per_hour, mask_ipv4_for_logs, DataCapStatus, NatClassification, NetworkScope,
-    StreamingMode, TunnelRouteType, WanConnectionState, WanHostPolicy, WanProfilePreset,
-    WanStreamProfile,
+    estimated_gb_per_hour, mask_ip_for_logs, mask_ipv4_for_logs, DataCapStatus, NatClassification,
+    NetworkScope, StreamingMode, TunnelRouteType, WanConnectionState, WanHostPolicy,
+    WanProfilePreset, WanStreamProfile,
 };
 use nexadesk_host_manager::{DesktopNexaAdapter, GamingSunshineAdapter, HostManager};
 use std::collections::BTreeMap;
@@ -70,48 +71,129 @@ fn streaming_modes_keep_usb_and_local_wifi_offline_capable() {
 
 #[test]
 fn wan_tunnel_parses_tailscale_direct_relay_unreachable_and_enforces_security_gates() {
-    let sample_ts = r#"{
+    let key_direct = "nodekey:0123456789abcdef0123456789abcdef";
+    let key_relay = "nodekey:fedcba9876543210fedcba9876543210";
+    let key_v6 = "nodekey:aaaa1111bbbb2222cccc3333dddd4444";
+    let key_expired = "nodekey:99998888777766665555444433332222";
+    let sample_ts = format!(
+        r#"{{
       "BackendState": "Running",
-      "Self": { "TailscaleIPs": ["100.88.10.2"], "Online": true },
-      "Peer": {
-        "host-direct": {
+      "Self": {{
+        "PublicKey": "nodekey:self0000111122223333444455556666",
+        "TailscaleIPs": ["100.88.10.2", "fd7a:115c:a1e0::2"],
+        "Online": true
+      }},
+      "Peer": {{
+        "host-direct": {{
+          "ID": "n100",
           "HostName": "win-host-pc",
-          "TailscaleIPs": ["100.88.10.10"],
+          "PublicKey": "{key_direct}",
+          "TailscaleIPs": ["100.88.10.10", "fd7a:115c:a1e0::10"],
           "Online": true,
+          "Expired": false,
           "CurAddr": "49.205.12.88:41641",
           "Relay": "blr"
-        },
-        "host-relay": {
+        }},
+        "host-relay": {{
+          "ID": "n101",
           "HostName": "win-relay-pc",
+          "PublicKey": "{key_relay}",
           "TailscaleIPs": ["100.88.10.11"],
           "Online": true,
+          "Expired": false,
           "CurAddr": "",
           "Relay": "sin"
-        },
-        "host-offline": {
+        }},
+        "host-v6-only": {{
+          "ID": "n102",
+          "HostName": "win-v6-pc",
+          "PublicKey": "{key_v6}",
+          "TailscaleIPs": ["fd7a:115c:a1e0::42"],
+          "Online": true,
+          "Expired": false,
+          "CurAddr": "[2001:db8::1]:41641",
+          "Relay": "bom"
+        }},
+        "host-no-key": {{
+          "ID": "n103",
+          "HostName": "win-unauth-pc",
+          "TailscaleIPs": ["100.88.10.13"],
+          "Online": true,
+          "Expired": false,
+          "CurAddr": "49.205.12.90:41641"
+        }},
+        "host-expired": {{
+          "ID": "n104",
+          "HostName": "win-expired-pc",
+          "PublicKey": "{key_expired}",
+          "TailscaleIPs": ["100.88.10.14"],
+          "Online": true,
+          "Expired": true,
+          "CurAddr": "",
+          "Relay": "sin"
+        }},
+        "host-offline": {{
+          "ID": "n105",
           "HostName": "win-down-pc",
+          "PublicKey": "nodekey:dddd0000111122223333444455556666",
           "TailscaleIPs": ["100.88.10.12"],
           "Online": false,
+          "Expired": false,
           "CurAddr": "",
           "Relay": ""
-        }
-      }
-    }"#;
+        }}
+      }}
+    }}"#
+    );
 
-    let mut provider = TailscaleOverlayProvider::from_status_json(sample_ts).expect("valid status");
+    let mut provider =
+        TailscaleOverlayProvider::from_status_json(&sample_ts).expect("valid status");
     assert!(provider.is_available());
 
-    // Direct peer-to-peer route
+    // Direct peer-to-peer route requires matching cryptographic PublicKey
     let direct = provider
-        .connect_to_peer("win-host-pc", "100.88.10.10")
-        .expect("direct peer connects");
+        .connect_to_peer(key_direct, "100.88.10.10")
+        .expect("authenticated direct peer connects");
     assert_eq!(direct.route_type, TunnelRouteType::DirectPeerToPeer);
     assert_eq!(direct.connection_state, WanConnectionState::ConnectedDirect);
     assert_eq!(direct.status_message, "Direct connection established.");
+    assert!(direct.peer_authorized);
+
+    // Valid IPv6 overlay peer (Tailscale fd7a:115c:a1e0::/48) is accepted & NOT misclassified!
+    let v6_direct = provider
+        .connect_to_authenticated_peer(
+            "fd7a:115c:a1e0::42",
+            &PeerIdentityAssertion {
+                expected_public_key: key_v6.to_string(),
+                expected_peer_id: Some("n102".to_string()),
+                require_running_backend: true,
+            },
+        )
+        .expect("authenticated IPv6 overlay peer connects");
+    assert_eq!(v6_direct.route_type, TunnelRouteType::DirectPeerToPeer);
+    assert_eq!(v6_direct.overlay_ip, "fd7a:115c:a1e0::42");
+
+    // Wrong PublicKey at valid 100.64.0.0/10 IP MUST fail cryptographic peer authentication
+    assert!(matches!(
+        provider.connect_to_peer("nodekey:ffffffffffffffffffffffffffffffff", "100.88.10.10"),
+        Err(WanError::PeerIdentityMismatch { .. })
+    ));
+
+    // Peer in 100.64.0.0/10 lacking cryptographic PublicKey MUST be rejected
+    assert!(matches!(
+        provider.connect_to_peer(key_direct, "100.88.10.13"),
+        Err(WanError::UnauthenticatedPeer(_))
+    ));
+
+    // Expired node key MUST be rejected
+    assert_eq!(
+        provider.connect_to_peer(key_expired, "100.88.10.14"),
+        Err(WanError::PeerKeyExpiredOrUnauthorized)
+    );
 
     // Encrypted relay fallback when UDP CurAddr unavailable
     let relayed = provider
-        .connect_to_peer("win-relay-pc", "100.88.10.11")
+        .connect_to_peer(key_relay, "100.88.10.11")
         .expect("relay fallback connects");
     assert_eq!(relayed.route_type, TunnelRouteType::EncryptedRelay);
     assert_eq!(
@@ -122,11 +204,20 @@ fn wan_tunnel_parses_tailscale_direct_relay_unreachable_and_enforces_security_ga
 
     // Offline peer fails honestly
     assert_eq!(
-        provider.connect_to_peer("win-down-pc", "100.88.10.12"),
+        provider.connect_to_peer("nodekey:dddd0000111122223333444455556666", "100.88.10.12"),
         Err(WanError::RouteUnreachable)
     );
 
-    // Public unencrypted raw IP rejected
+    // Public unencrypted raw IPv4 and IPv6 rejected; Tailscale IPv6 ULA accepted
+    assert!(validate_wan_overlay_ip("fd7a:115c:a1e0::42").is_ok());
+    assert!(matches!(
+        validate_wan_overlay_ip("2001:4860:4860::8888"),
+        Err(WanError::PublicRawIpRequiresEncryptedOverlay(_))
+    ));
+    assert!(matches!(
+        validate_wan_overlay_ip("fe80::1"),
+        Err(WanError::PublicRawIpRequiresEncryptedOverlay(_))
+    ));
     assert!(matches!(
         validate_wan_overlay_ip("49.205.12.88"),
         Err(WanError::PublicRawIpRequiresEncryptedOverlay(_))
@@ -199,6 +290,23 @@ fn wan_tunnel_parses_tailscale_direct_relay_unreachable_and_enforces_security_ga
         Ok(WanConnectionState::ConnectedDirect)
     );
 
+    // Spoofed outcome without peer authorization fails authorize_wan_session
+    let spoofed = TunnelConnectOutcome {
+        peer_authorized: false,
+        ..direct.clone()
+    };
+    assert!(matches!(
+        authorize_wan_session(
+            StreamingMode::SecureWan,
+            &policy,
+            &reg,
+            "moto-g34",
+            &spoofed,
+            200
+        ),
+        Err(WanError::UnauthenticatedPeer(_))
+    ));
+
     // Revocation immediately locks out remote device
     assert!(reg.revoke_device("moto-g34"));
     assert_eq!(
@@ -252,10 +360,21 @@ fn wan_diagnostics_mask_public_ips_classify_nat_and_compute_honest_quantiles() {
     assert_eq!(mask_ipv4_for_logs("203.0.113.77"), "203.0.x.x");
     assert_eq!(mask_ipv4_for_logs("100.77.14.9"), "100.77.14.9");
     assert_eq!(mask_ipv4_for_logs("192.168.1.40"), "192.168.1.40");
+    assert_eq!(mask_ip_for_logs("2001:4860:4860::8888"), "2001:4860:x:x::");
+    assert_eq!(mask_ip_for_logs("fd7a:115c:a1e0::42"), "fd7a:115c:a1e0::42");
 
     assert_eq!(classify_ip_scope("100.77.14.9"), NetworkScope::OverlayCgnat);
+    assert_eq!(
+        classify_ip_scope("fd7a:115c:a1e0::42"),
+        NetworkScope::OverlayCgnat
+    );
     assert_eq!(classify_ip_scope("192.168.1.40"), NetworkScope::LocalLan);
+    assert_eq!(classify_ip_scope("fe80::1"), NetworkScope::LocalLan);
     assert_eq!(classify_ip_scope("49.205.12.88"), NetworkScope::RemoteWan);
+    assert_eq!(
+        classify_ip_scope("2001:4860:4860::8888"),
+        NetworkScope::RemoteWan
+    );
     assert_eq!(classify_ip_scope("0.0.0.0"), NetworkScope::Offline);
 
     assert_eq!(

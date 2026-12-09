@@ -8,7 +8,8 @@
 use crate::network_failover::{detect_vpn_provider, discover_windows_network_paths, PathKind};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::net::{Ipv4Addr, TcpStream};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, TcpStream};
+use std::process::Command;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Three mutually isolated NexaDesk streaming transport modes.
@@ -347,35 +348,100 @@ pub fn compute_latency_summary(samples_ms: &[f64], sent_count: usize) -> Latency
     }
 }
 
-/// Masks public IPv4 octets (`203.0.113.45` -> `203.0.x.x`) so diagnostic logs avoid leaking home IPs.
-pub fn mask_ipv4_for_logs(raw_ip: &str) -> String {
-    let trimmed = raw_ip.trim();
-    let Ok(ip) = trimmed.parse::<Ipv4Addr>() else {
-        return "[REDACTED_NON_IPV4]".to_string();
-    };
+/// Returns true for IPv4 addresses inside Tailscale/CGNAT encrypted overlay `100.64.0.0/10`.
+pub fn is_overlay_ipv4(ip: Ipv4Addr) -> bool {
     let o = ip.octets();
-    let is_cgnat = o[0] == 100 && (64..=127).contains(&o[1]);
-    if ip.is_private() || ip.is_loopback() || is_cgnat {
-        trimmed.to_string()
+    o[0] == 100 && (64..=127).contains(&o[1])
+}
+
+/// Returns true for private ULA IPv6 overlay addresses (`fd00::/8`, including Tailscale `fd7a:115c:a1e0::/48`),
+/// while excluding loopback `::1`, unspecified `::`, link-local `fe80::/10`, multicast `ff00::/8`, and global IPv6.
+pub fn is_overlay_ipv6(ip: Ipv6Addr) -> bool {
+    if ip.is_unspecified() || ip.is_loopback() || ip.is_multicast() {
+        return false;
+    }
+    let seg0 = ip.segments()[0];
+    (seg0 & 0xff00) == 0xfd00
+}
+
+/// Validates cryptographic WireGuard / Tailscale node public key syntax (no whitespace, non-trivial length).
+pub fn is_valid_overlay_public_key(raw: &str) -> bool {
+    let t = raw.trim();
+    if t.len() < 16 || t.chars().any(char::is_whitespace) {
+        return false;
+    }
+    if let Some(hex_part) = t.strip_prefix("nodekey:") {
+        hex_part.len() >= 16 && hex_part.chars().all(|c| c.is_ascii_hexdigit())
     } else {
-        format!("{}.{}.x.x", o[0], o[1])
+        t.len() >= 20
+            && t.chars().all(|c| {
+                c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '=' | ':' | '-' | '_')
+            })
     }
 }
 
+/// Masks public IPv4 (`203.0.113.45` -> `203.0.x.x`) and public IPv6 (`2001:4860:..` -> `2001:4860::/32-masked`)
+/// so diagnostic logs avoid leaking home IPs while keeping local LAN / overlay addresses intact.
+pub fn mask_ip_for_logs(raw_ip: &str) -> String {
+    let trimmed = raw_ip.trim();
+    match trimmed.parse::<IpAddr>() {
+        Ok(IpAddr::V4(ip)) => {
+            let o = ip.octets();
+            if ip.is_private() || ip.is_loopback() || is_overlay_ipv4(ip) {
+                trimmed.to_string()
+            } else {
+                format!("{}.{}.x.x", o[0], o[1])
+            }
+        }
+        Ok(IpAddr::V6(ip)) => {
+            if ip.is_loopback() || is_overlay_ipv6(ip) {
+                trimmed.to_string()
+            } else {
+                let s = ip.segments();
+                format!("{:x}:{:x}:x:x::", s[0], s[1])
+            }
+        }
+        Err(_) => "[REDACTED_INVALID_IP]".to_string(),
+    }
+}
+
+/// Masks public IPv4 octets (`203.0.113.45` -> `203.0.x.x`) so diagnostic logs avoid leaking home IPs.
+pub fn mask_ipv4_for_logs(raw_ip: &str) -> String {
+    let trimmed = raw_ip.trim();
+    let Ok(_) = trimmed.parse::<Ipv4Addr>() else {
+        return "[REDACTED_NON_IPV4]".to_string();
+    };
+    mask_ip_for_logs(trimmed)
+}
+
 pub fn classify_ip_scope(ip_str: &str) -> NetworkScope {
-    let Ok(ip) = ip_str.trim().parse::<Ipv4Addr>() else {
+    let Ok(addr) = ip_str.trim().parse::<IpAddr>() else {
         return NetworkScope::Offline;
     };
-    if ip.is_unspecified() {
-        return NetworkScope::Offline;
-    }
-    let o = ip.octets();
-    if o[0] == 100 && (64..=127).contains(&o[1]) {
-        NetworkScope::OverlayCgnat
-    } else if ip.is_private() || ip.is_loopback() || ip.is_link_local() {
-        NetworkScope::LocalLan
-    } else {
-        NetworkScope::RemoteWan
+    match addr {
+        IpAddr::V4(ip) => {
+            if ip.is_unspecified() {
+                NetworkScope::Offline
+            } else if is_overlay_ipv4(ip) {
+                NetworkScope::OverlayCgnat
+            } else if ip.is_private() || ip.is_loopback() || ip.is_link_local() {
+                NetworkScope::LocalLan
+            } else {
+                NetworkScope::RemoteWan
+            }
+        }
+        IpAddr::V6(ip) => {
+            let seg0 = ip.segments()[0];
+            if ip.is_unspecified() {
+                NetworkScope::Offline
+            } else if is_overlay_ipv6(ip) {
+                NetworkScope::OverlayCgnat
+            } else if ip.is_loopback() || (seg0 & 0xffc0) == 0xfe80 {
+                NetworkScope::LocalLan
+            } else {
+                NetworkScope::RemoteWan
+            }
+        }
     }
 }
 
@@ -414,8 +480,14 @@ pub fn classify_nat_indicator(
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TailscalePeerSummary {
     pub host_name: String,
+    pub peer_id: Option<String>,
+    pub public_key: Option<String>,
     pub overlay_ip: Option<String>,
+    pub ipv4_overlay_ip: Option<String>,
+    pub ipv6_overlay_ip: Option<String>,
     pub online: bool,
+    pub key_expired: bool,
+    pub peer_authorized: bool,
     pub direct_endpoint_active: bool,
     pub relay_code: Option<String>,
     pub route_type: TunnelRouteType,
@@ -424,10 +496,38 @@ pub struct TailscalePeerSummary {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TailscaleStatusSummary {
     pub backend_state: String,
+    pub self_public_key: Option<String>,
     pub self_overlay_ip: Option<String>,
+    pub self_ipv6_overlay_ip: Option<String>,
     pub self_online: bool,
     pub current_derp_region: Option<String>,
     pub peers: Vec<TailscalePeerSummary>,
+}
+
+fn extract_overlay_ips(node: &Value) -> (Option<String>, Option<String>) {
+    let mut v4 = None;
+    let mut v6 = None;
+    if let Some(arr) = node["TailscaleIPs"].as_array() {
+        for raw in arr.iter().filter_map(|v| v.as_str()) {
+            let s = raw.trim();
+            if v4.is_none() {
+                if let Ok(addr) = s.parse::<Ipv4Addr>() {
+                    if is_overlay_ipv4(addr) {
+                        v4 = Some(s.to_string());
+                        continue;
+                    }
+                }
+            }
+            if v6.is_none() {
+                if let Ok(addr) = s.parse::<Ipv6Addr>() {
+                    if is_overlay_ipv6(addr) {
+                        v6 = Some(s.to_string());
+                    }
+                }
+            }
+        }
+    }
+    (v4, v6)
 }
 
 /// Parses read-only `tailscale status --json` output without requiring `tailscale` installed.
@@ -439,13 +539,13 @@ pub fn parse_tailscale_status_json(json_str: &str) -> Result<TailscaleStatusSumm
         .unwrap_or("Unknown")
         .to_string();
     let self_node = &val["Self"];
-    let self_overlay_ip = self_node["TailscaleIPs"]
-        .as_array()
-        .and_then(|arr| {
-            arr.iter()
-                .find_map(|v| v.as_str().filter(|s| !s.contains(':')))
-        })
+    let self_public_key = self_node["PublicKey"]
+        .as_str()
+        .map(str::trim)
+        .filter(|s| is_valid_overlay_public_key(s))
         .map(str::to_string);
+    let (self_v4, self_v6) = extract_overlay_ips(self_node);
+    let self_overlay_ip = self_v4.or_else(|| self_v6.clone());
     let self_online = self_node["Online"].as_bool().unwrap_or(false);
     let current_derp_region = val["CurrentTailnet"]["MagicDNSSuffix"]
         .as_str()
@@ -461,22 +561,29 @@ pub fn parse_tailscale_status_json(json_str: &str) -> Result<TailscaleStatusSumm
     if let Some(peer_obj) = val["Peer"].as_object() {
         for (_key, p) in peer_obj {
             let host_name = p["HostName"].as_str().unwrap_or("peer").to_string();
-            let overlay_ip = p["TailscaleIPs"]
-                .as_array()
-                .and_then(|arr| {
-                    arr.iter()
-                        .find_map(|v| v.as_str().filter(|s| !s.contains(':')))
-                })
+            let peer_id = p["ID"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
                 .map(str::to_string);
+            let public_key = p["PublicKey"]
+                .as_str()
+                .map(str::trim)
+                .filter(|s| is_valid_overlay_public_key(s))
+                .map(str::to_string);
+            let (ipv4_overlay_ip, ipv6_overlay_ip) = extract_overlay_ips(p);
+            let overlay_ip = ipv4_overlay_ip.clone().or_else(|| ipv6_overlay_ip.clone());
             let online = p["Online"].as_bool().unwrap_or(false);
+            let key_expired = p["Expired"].as_bool().unwrap_or(false);
+            let peer_authorized = !key_expired && public_key.is_some();
             let cur_addr = p["CurAddr"].as_str().unwrap_or("").trim();
             let relay_code = p["Relay"]
                 .as_str()
                 .map(str::trim)
                 .filter(|s| !s.is_empty())
                 .map(str::to_string);
-            let direct_endpoint_active = online && !cur_addr.is_empty();
-            let route_type = if !online {
+            let direct_endpoint_active = online && peer_authorized && !cur_addr.is_empty();
+            let route_type = if !online || !peer_authorized || overlay_ip.is_none() {
                 TunnelRouteType::Unreachable
             } else if direct_endpoint_active {
                 TunnelRouteType::DirectPeerToPeer
@@ -487,8 +594,14 @@ pub fn parse_tailscale_status_json(json_str: &str) -> Result<TailscaleStatusSumm
             };
             peers.push(TailscalePeerSummary {
                 host_name,
+                peer_id,
+                public_key,
                 overlay_ip,
+                ipv4_overlay_ip,
+                ipv6_overlay_ip,
                 online,
+                key_expired,
+                peer_authorized,
                 direct_endpoint_active,
                 relay_code,
                 route_type,
@@ -498,11 +611,31 @@ pub fn parse_tailscale_status_json(json_str: &str) -> Result<TailscaleStatusSumm
 
     Ok(TailscaleStatusSummary {
         backend_state,
+        self_public_key,
         self_overlay_ip,
+        self_ipv6_overlay_ip: self_v6,
         self_online,
         current_derp_region,
         peers,
     })
+}
+
+/// Executes read-only `tailscale status --json` if the binary is already installed on the host.
+/// Never triggers elevation, package installation, or network profile changes.
+pub fn query_local_tailscale_status_readonly() -> Result<TailscaleStatusSummary, String> {
+    let output = Command::new("tailscale")
+        .args(["status", "--json"])
+        .output()
+        .map_err(|e| format!("tailscale CLI unavailable: {e}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!(
+            "tailscale status exited non-zero: {}",
+            stderr.trim()
+        ));
+    }
+    let json_text = String::from_utf8_lossy(&output.stdout);
+    parse_tailscale_status_json(&json_text)
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -574,13 +707,30 @@ pub fn probe_host_wan_diagnostics(
         .iter()
         .find(|c| c.kind != PathKind::TrustedVpnOverlay);
 
-    let overlay_provider = overlay_cand.and_then(|c| {
-        c.vpn_provider
-            .clone()
-            .or_else(|| detect_vpn_provider(&c.adapter_name, "", &c.ip_address))
-    });
-    let overlay_ip = overlay_cand.map(|c| c.ip_address.clone());
-    let private_masked = primary_lan.map(|c| mask_ipv4_for_logs(&c.ip_address));
+    let ts_live = query_local_tailscale_status_readonly().ok();
+    let overlay_provider = overlay_cand
+        .and_then(|c| {
+            c.vpn_provider
+                .clone()
+                .or_else(|| detect_vpn_provider(&c.adapter_name, "", &c.ip_address))
+        })
+        .or_else(|| {
+            ts_live
+                .as_ref()
+                .filter(|s| s.self_online && s.self_overlay_ip.is_some())
+                .map(|_| "Tailscale".to_string())
+        });
+    let overlay_ip = overlay_cand
+        .map(|c| c.ip_address.clone())
+        .or_else(|| ts_live.as_ref().and_then(|s| s.self_overlay_ip.clone()));
+    let ipv6_available = ts_live
+        .as_ref()
+        .is_some_and(|s| s.self_ipv6_overlay_ip.is_some())
+        || overlay_ip
+            .as_deref()
+            .and_then(|s| s.parse::<IpAddr>().ok())
+            .is_some_and(|ip| matches!(ip, IpAddr::V6(_)));
+    let private_masked = primary_lan.map(|c| mask_ip_for_logs(&c.ip_address));
 
     let scope = if overlay_ip.is_some() {
         NetworkScope::OverlayCgnat
@@ -625,7 +775,11 @@ pub fn probe_host_wan_diagnostics(
         warnings.push("Local Sunshine host (:47989) is not currently listening.".to_string());
     }
 
-    let ipv4_available = primary_lan.is_some() || overlay_ip.is_some();
+    let ipv4_available = primary_lan.is_some()
+        || overlay_ip
+            .as_deref()
+            .and_then(|s| s.parse::<IpAddr>().ok())
+            .is_some_and(|ip| matches!(ip, IpAddr::V4(_)));
     let nat = primary_lan
         .map(|p| classify_nat_indicator(&p.ip_address, None, false))
         .unwrap_or(NatClassification::Unknown);
@@ -638,7 +792,7 @@ pub fn probe_host_wan_diagnostics(
         scope,
         nat_classification: nat,
         ipv4_available,
-        ipv6_available: false,
+        ipv6_available,
         udp_reachability: if overlay_ip.is_some() {
             "OVERLAY_PENDING_PEER_PROBE".to_string()
         } else {

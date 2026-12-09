@@ -452,6 +452,22 @@ async fn wan_routes_enforce_disabled_by_default_overlay_only_and_device_revocati
     let state = Arc::new(ControlPlaneState::initialize(cfg).unwrap());
     let app = build_router(state);
 
+    // 0. Unauthenticated requests rejected (401)
+    let (s_unauth_stat, _) = json_call(&app, Method::GET, "/api/v1/wan/status", None, None).await;
+    assert_eq!(s_unauth_stat, StatusCode::UNAUTHORIZED);
+    let (s_unauth_auth, _) = json_call(
+        &app,
+        Method::POST,
+        "/api/v1/wan/authorize-session",
+        None,
+        Some(json!({
+            "overlay_ip": "100.88.10.10",
+            "streaming_mode": "secure_wan"
+        })),
+    )
+    .await;
+    assert_eq!(s_unauth_auth, StatusCode::UNAUTHORIZED);
+
     let (_sid, tok) = pair_device(&app, admin, "moto-g34-wan").await;
 
     // 1. Remote WAN access is disabled by default -> status shows false, authorize returns 403 Forbidden
@@ -515,7 +531,35 @@ async fn wan_routes_enforce_disabled_by_default_overlay_only_and_device_revocati
     .await;
     assert_eq!(s_pub, StatusCode::BAD_REQUEST);
 
-    // 4. Valid encrypted overlay IP + paired device authorizes Desktop stream & enforces bitrate cap
+    // 3b. Raw public IPv6 & malformed peer_public_key rejected; authenticated IPv6 ULA accepted
+    let (s_pub6, _) = json_call(
+        &app,
+        Method::POST,
+        "/api/v1/wan/authorize-session",
+        Some(&tok),
+        Some(json!({
+            "overlay_ip": "2001:4860:4860::8888",
+            "streaming_mode": "secure_wan"
+        })),
+    )
+    .await;
+    assert_eq!(s_pub6, StatusCode::BAD_REQUEST);
+
+    let (s_bad_pk, _) = json_call(
+        &app,
+        Method::POST,
+        "/api/v1/wan/authorize-session",
+        Some(&tok),
+        Some(json!({
+            "overlay_ip": "100.88.10.10",
+            "streaming_mode": "secure_wan",
+            "peer_public_key": "bad"
+        })),
+    )
+    .await;
+    assert_eq!(s_bad_pk, StatusCode::BAD_REQUEST);
+
+    // 4. Valid encrypted overlay IP (v4 + v6) + paired device authorizes Desktop stream & enforces bitrate cap
     let (s_ok, ok_body) = json_call(
         &app,
         Method::POST,
@@ -524,15 +568,45 @@ async fn wan_routes_enforce_disabled_by_default_overlay_only_and_device_revocati
         Some(json!({
             "overlay_ip": "100.88.10.10",
             "streaming_mode": "secure_wan",
-            "profile_preset": "high_quality"
+            "profile_preset": "high_quality",
+            "peer_public_key": "nodekey:0123456789abcdef0123456789abcdef"
         })),
     )
     .await;
     assert_eq!(s_ok, StatusCode::OK);
     assert_eq!(ok_body["desktop_target_app"], "Desktop");
+    assert_eq!(ok_body["peer_identity_verified"], true);
     assert_eq!(ok_body["sunshine_web_ui_locked_localhost"], true);
     assert_eq!(ok_body["profile"]["target_bitrate_kbps"], 6000);
     assert_eq!(ok_body["estimated_gb_per_hour"], 2.7);
+
+    let (s_ok6, ok6_body) = json_call(
+        &app,
+        Method::POST,
+        "/api/v1/wan/authorize-session",
+        Some(&tok),
+        Some(json!({
+            "overlay_ip": "fd7a:115c:a1e0::42",
+            "streaming_mode": "secure_wan",
+            "profile_preset": "mobile_saver",
+            "peer_public_key": "nodekey:aaaa1111bbbb2222cccc3333dddd4444"
+        })),
+    )
+    .await;
+    assert_eq!(s_ok6, StatusCode::OK);
+    assert_eq!(ok6_body["overlay_ip"], "fd7a:115c:a1e0::42");
+
+    // 4b. Safe WAN disconnect clears active WAN session cleanly
+    let (s_wdisc, wdisc_body) = json_call(
+        &app,
+        Method::POST,
+        "/api/v1/wan/disconnect",
+        Some(&tok),
+        None,
+    )
+    .await;
+    assert_eq!(s_wdisc, StatusCode::OK);
+    assert!(wdisc_body["wan_policy"]["active_wan_session_id"].is_null());
 
     // 5. Revoking the device immediately blocks further WAN session authorization
     let (s_rev, _) = json_call(

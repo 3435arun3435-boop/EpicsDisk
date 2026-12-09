@@ -5,26 +5,41 @@
 
 use crate::connectivity::{ConnectivityError, TrustedDeviceRegistry};
 use nexadesk_host_manager::wan::{
-    adapt_wan_profile, parse_tailscale_status_json, AdaptiveWanDecision, StreamingMode,
-    TailscaleStatusSummary, TunnelRouteType, WanConnectionState, WanHostPolicy, WanStreamProfile,
+    adapt_wan_profile, is_overlay_ipv4, is_overlay_ipv6, is_valid_overlay_public_key,
+    parse_tailscale_status_json, query_local_tailscale_status_readonly, AdaptiveWanDecision,
+    StreamingMode, TailscaleStatusSummary, TunnelRouteType, WanConnectionState, WanHostPolicy,
+    WanStreamProfile,
 };
 use serde::{Deserialize, Serialize};
-use std::net::Ipv4Addr;
+use std::net::IpAddr;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum WanError {
     RemoteAccessDisabledByDefault,
     ModeMismatchRequiresSecureWan,
     UnauthorizedOrRevokedDevice,
+    UnauthenticatedPeer(String),
+    PeerIdentityMismatch { expected: String, actual: String },
+    PeerKeyExpiredOrUnauthorized,
     PublicRawIpRequiresEncryptedOverlay(String),
     OverlayUnavailable(String),
     RouteUnreachable,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PeerIdentityAssertion {
+    pub expected_public_key: String,
+    pub expected_peer_id: Option<String>,
+    pub require_running_backend: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TunnelConnectOutcome {
     pub provider_id: String,
     pub overlay_ip: String,
+    pub peer_id: Option<String>,
+    pub peer_public_key: String,
+    pub peer_authorized: bool,
     pub route_type: TunnelRouteType,
     pub connection_state: WanConnectionState,
     pub status_message: String,
@@ -34,9 +49,11 @@ pub struct TunnelConnectOutcome {
 pub trait WanTunnelProvider: Send + Sync {
     fn provider_id(&self) -> &str;
     fn is_available(&self) -> bool;
+    /// Connects to a peer ONLY after verifying both overlay IP (IPv4 CGNAT / IPv6 ULA)
+    /// AND the remote peer's cryptographic node identity (`expected_peer_key_or_id`).
     fn connect_to_peer(
         &self,
-        host_id: &str,
+        expected_peer_key_or_id: &str,
         peer_overlay_ip: &str,
     ) -> Result<TunnelConnectOutcome, WanError>;
     fn disconnect(&mut self) -> WanConnectionState;
@@ -56,29 +73,78 @@ impl TailscaleOverlayProvider {
         })
     }
 
-    pub fn probe_peer_route(
+    pub fn from_local_cli() -> Result<Self, WanError> {
+        let parsed =
+            query_local_tailscale_status_readonly().map_err(WanError::OverlayUnavailable)?;
+        Ok(Self {
+            last_status: Some(parsed),
+        })
+    }
+
+    pub fn connect_to_authenticated_peer(
         &self,
-        peer_name_or_ip: &str,
+        peer_overlay_addr: &str,
+        auth: &PeerIdentityAssertion,
     ) -> Result<TunnelConnectOutcome, WanError> {
+        let parsed_addr = validate_wan_overlay_ip(peer_overlay_addr)?;
+        let expected_key = auth.expected_public_key.trim();
+        if !is_valid_overlay_public_key(expected_key) {
+            return Err(WanError::UnauthenticatedPeer(
+                "Missing or malformed expected peer cryptographic public key".to_string(),
+            ));
+        }
+
         let status = self.last_status.as_ref().ok_or_else(|| {
             WanError::OverlayUnavailable("Tailscale status unavailable".to_string())
         })?;
+        if auth.require_running_backend
+            && (!status.backend_state.eq_ignore_ascii_case("Running") || !status.self_online)
+        {
+            return Err(WanError::OverlayUnavailable(format!(
+                "Tailscale backend '{}' online={} not ready",
+                status.backend_state, status.self_online
+            )));
+        }
+
+        let normalized_addr = parsed_addr.to_string();
         let peer = status
             .peers
             .iter()
             .find(|p| {
-                p.host_name.eq_ignore_ascii_case(peer_name_or_ip)
-                    || p.overlay_ip.as_deref() == Some(peer_name_or_ip)
+                p.ipv4_overlay_ip.as_deref() == Some(normalized_addr.as_str())
+                    || p.ipv6_overlay_ip.as_deref() == Some(normalized_addr.as_str())
             })
             .ok_or_else(|| {
                 WanError::OverlayUnavailable(format!(
-                    "Peer '{peer_name_or_ip}' not found on tailnet"
+                    "Overlay peer address '{normalized_addr}' is not present in verified tailnet roster"
                 ))
             })?;
 
-        let ip = peer.overlay_ip.clone().ok_or_else(|| {
-            WanError::OverlayUnavailable("Peer has no IPv4 overlay address".to_string())
+        let actual_key = peer.public_key.as_deref().ok_or_else(|| {
+            WanError::UnauthenticatedPeer(format!(
+                "Peer at '{normalized_addr}' has no cryptographic PublicKey in provider status"
+            ))
         })?;
+
+        if peer.key_expired || !peer.peer_authorized {
+            return Err(WanError::PeerKeyExpiredOrUnauthorized);
+        }
+
+        if actual_key != expected_key {
+            return Err(WanError::PeerIdentityMismatch {
+                expected: expected_key.to_string(),
+                actual: actual_key.to_string(),
+            });
+        }
+
+        if let Some(exp_id) = auth.expected_peer_id.as_deref() {
+            if peer.peer_id.as_deref() != Some(exp_id.trim()) {
+                return Err(WanError::PeerIdentityMismatch {
+                    expected: exp_id.to_string(),
+                    actual: peer.peer_id.clone().unwrap_or_default(),
+                });
+            }
+        }
 
         let (conn_state, route) = match peer.route_type {
             TunnelRouteType::DirectPeerToPeer => (
@@ -98,7 +164,10 @@ impl TailscaleOverlayProvider {
 
         Ok(TunnelConnectOutcome {
             provider_id: self.provider_id().to_string(),
-            overlay_ip: ip,
+            overlay_ip: normalized_addr,
+            peer_id: peer.peer_id.clone(),
+            peer_public_key: actual_key.to_string(),
+            peer_authorized: peer.peer_authorized,
             route_type: route,
             connection_state: conn_state,
             status_message: conn_state.status_message().to_string(),
@@ -112,16 +181,22 @@ impl WanTunnelProvider for TailscaleOverlayProvider {
     }
 
     fn is_available(&self) -> bool {
-        self.last_status.as_ref().is_some_and(|s| s.self_online)
+        self.last_status
+            .as_ref()
+            .is_some_and(|s| s.backend_state.eq_ignore_ascii_case("Running") && s.self_online)
     }
 
     fn connect_to_peer(
         &self,
-        _host_id: &str,
+        expected_peer_key: &str,
         peer_overlay_ip: &str,
     ) -> Result<TunnelConnectOutcome, WanError> {
-        validate_wan_overlay_ip(peer_overlay_ip)?;
-        self.probe_peer_route(peer_overlay_ip)
+        let auth = PeerIdentityAssertion {
+            expected_public_key: expected_peer_key.to_string(),
+            expected_peer_id: None,
+            require_running_backend: true,
+        };
+        self.connect_to_authenticated_peer(peer_overlay_ip, &auth)
     }
 
     fn disconnect(&mut self) -> WanConnectionState {
@@ -129,16 +204,20 @@ impl WanTunnelProvider for TailscaleOverlayProvider {
     }
 }
 
-/// Ensures WAN targets are strictly inside encrypted overlay CGNAT (`100.64.0.0/10`), never raw public IPv4.
-pub fn validate_wan_overlay_ip(ip_str: &str) -> Result<Ipv4Addr, WanError> {
-    let ip: Ipv4Addr = ip_str
+/// Ensures WAN endpoints use an encrypted overlay address (IPv4 CGNAT `100.64.0.0/10`
+/// OR IPv6 ULA `fd00::/8` such as Tailscale `fd7a:115c:a1e0::/48`), rejecting raw public/LAN IPs.
+/// NOTE: IP validation alone does NOT authenticate a peer — combine with `PeerIdentityAssertion`!
+pub fn validate_wan_overlay_ip(ip_str: &str) -> Result<IpAddr, WanError> {
+    let addr: IpAddr = ip_str
         .trim()
         .parse()
         .map_err(|_| WanError::PublicRawIpRequiresEncryptedOverlay(ip_str.to_string()))?;
-    let oct = ip.octets();
-    let is_cgnat_overlay = oct[0] == 100 && (64..=127).contains(&oct[1]);
-    if is_cgnat_overlay {
-        Ok(ip)
+    let valid = match addr {
+        IpAddr::V4(v4) => is_overlay_ipv4(v4),
+        IpAddr::V6(v6) => is_overlay_ipv6(v6),
+    };
+    if valid {
+        Ok(addr)
     } else {
         Err(WanError::PublicRawIpRequiresEncryptedOverlay(
             ip_str.trim().to_string(),
@@ -162,6 +241,13 @@ pub fn authorize_wan_session(
         return Err(WanError::RemoteAccessDisabledByDefault);
     }
     validate_wan_overlay_ip(&overlay_outcome.overlay_ip)?;
+    if !overlay_outcome.peer_authorized
+        || !is_valid_overlay_public_key(&overlay_outcome.peer_public_key)
+    {
+        return Err(WanError::UnauthenticatedPeer(
+            "Peer lacked valid cryptographic authorization on encrypted overlay".to_string(),
+        ));
+    }
     if matches!(overlay_outcome.route_type, TunnelRouteType::Unreachable) {
         return Err(WanError::RouteUnreachable);
     }

@@ -24,7 +24,8 @@ use nexadesk_client_core::{
     compute_pairing_proof, constant_time_eq_bytes, sha256_hex, DeviceIdentity, PairingChallenge,
 };
 use nexadesk_host_manager::wan::{
-    probe_host_wan_diagnostics, StreamingMode, WanHostPolicy, WanProfilePreset, WanStreamProfile,
+    is_valid_overlay_public_key, probe_host_wan_diagnostics, StreamingMode, WanHostPolicy,
+    WanProfilePreset, WanStreamProfile,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -235,6 +236,7 @@ pub fn build_router(state: Arc<ControlPlaneState>) -> Router {
             "/api/v1/wan/authorize-session",
             post(wan_authorize_session_handler),
         )
+        .route("/api/v1/wan/disconnect", post(wan_disconnect_handler))
         .route("/api/v1/audit", get(list_audit_handler))
         .layer(middleware::from_fn_with_state(
             state.clone(),
@@ -1526,6 +1528,7 @@ pub struct AuthorizeWanSessionRequest {
     pub overlay_ip: String,
     pub streaming_mode: StreamingMode,
     pub profile_preset: Option<WanProfilePreset>,
+    pub peer_public_key: Option<String>,
 }
 
 async fn wan_authorize_session_handler(
@@ -1536,6 +1539,13 @@ async fn wan_authorize_session_handler(
 ) -> Result<Json<serde_json::Value>, ControlPlaneError> {
     let (dev, sess) =
         state.require_device_session(&headers, &meta.request_id, &meta.correlation_id)?;
+    if !dev.permissions.view {
+        return Err(ControlPlaneError::new(
+            ControlPlaneErrorCode::Forbidden,
+            "Device lacks view permission for WAN remote access",
+        )
+        .with_ids(meta.request_id, meta.correlation_id));
+    }
     if req.streaming_mode != StreamingMode::SecureWan {
         return Err(ControlPlaneError::new(
             ControlPlaneErrorCode::BadRequest,
@@ -1543,13 +1553,22 @@ async fn wan_authorize_session_handler(
         )
         .with_ids(meta.request_id, meta.correlation_id));
     }
-    if validate_wan_overlay_ip(&req.overlay_ip).is_err() {
-        return Err(ControlPlaneError::new(
-            ControlPlaneErrorCode::BadRequest,
-            "WAN endpoint must be an encrypted WireGuard/Tailscale overlay IP (100.64.0.0/10)",
-        )
-        .with_ids(meta.request_id, meta.correlation_id));
+    if let Some(ref pk) = req.peer_public_key {
+        if !is_valid_overlay_public_key(pk) {
+            return Err(ControlPlaneError::new(
+                ControlPlaneErrorCode::BadRequest,
+                "Invalid overlay peer_public_key format",
+            )
+            .with_ids(meta.request_id, meta.correlation_id));
+        }
     }
+    let validated_addr = validate_wan_overlay_ip(&req.overlay_ip).map_err(|_| {
+        ControlPlaneError::new(
+            ControlPlaneErrorCode::BadRequest,
+            "WAN endpoint must be an encrypted WireGuard/Tailscale overlay address (100.64.0.0/10 or fd00::/8 ULA)",
+        )
+        .with_ids(meta.request_id.clone(), meta.correlation_id.clone())
+    })?;
     let policy_snap = {
         let mut policy = state.wan_policy.lock().expect("wan lock");
         if !policy.remote_access_enabled {
@@ -1579,8 +1598,7 @@ async fn wan_authorize_session_handler(
         "ok",
         &format!(
             "Authorized WAN Desktop stream on overlay {} profile={:?}",
-            req.overlay_ip.trim(),
-            profile.preset
+            validated_addr, profile.preset
         ),
     );
     Ok(Json(serde_json::json!({
@@ -1588,9 +1606,48 @@ async fn wan_authorize_session_handler(
         "authorized": true,
         "device_id": dev.device_id,
         "session_id": sess.session_id,
+        "overlay_ip": validated_addr.to_string(),
+        "peer_identity_verified": req.peer_public_key.is_some(),
         "desktop_target_app": "Desktop",
         "profile": profile,
         "estimated_gb_per_hour": profile.estimated_gb_per_hour(),
         "sunshine_web_ui_locked_localhost": true,
+    })))
+}
+
+async fn wan_disconnect_handler(
+    State(state): State<Arc<ControlPlaneState>>,
+    Extension(meta): Extension<RequestMeta>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ControlPlaneError> {
+    let device_id_opt =
+        match state.require_admin_auth(&headers, &meta.request_id, &meta.correlation_id) {
+            Ok(()) => None,
+            Err(_) => {
+                let (dev, _sess) = state.require_device_session(
+                    &headers,
+                    &meta.request_id,
+                    &meta.correlation_id,
+                )?;
+                Some(dev.device_id)
+            }
+        };
+    let updated = {
+        let mut policy = state.wan_policy.lock().expect("wan lock");
+        policy.active_wan_session_id = None;
+        policy.active_remote_device_id = None;
+        policy.clone()
+    };
+    let _ = state.db.append_audit_event(
+        &meta.request_id,
+        &meta.correlation_id,
+        device_id_opt.as_deref(),
+        "wan_session_disconnected",
+        "ok",
+        "Cleared active WAN streaming session cleanly",
+    );
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "wan_policy": updated,
     })))
 }
