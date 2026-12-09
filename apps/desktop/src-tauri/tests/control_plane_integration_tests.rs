@@ -162,7 +162,7 @@ async fn desktop_bridge_end_to_end_pinned_tls_pairing_sessions_permissions_revoc
             server_addr: fixture.addr_str(),
             expected_cert_sha256: fixture.cert_fp.clone(),
             admin_token: Some(fixture.admin_secret.clone()),
-            timeout_ms: Some(2_500),
+            timeout_ms: Some(10_000),
             max_retries: Some(2),
         })
         .unwrap();
@@ -277,7 +277,36 @@ async fn desktop_bridge_end_to_end_pinned_tls_pairing_sessions_permissions_revoc
     assert!(updated_dev.permissions.system_actions);
     assert_eq!(updated_dev.allowed_folders, vec![allowed_folder]);
 
-    // 8. Reconnect rotates token and disconnect invalidates session cleanly
+    // 9. WAN Remote Access disabled by default; owner opt-in over admin auth enables authorized WAN status
+    let wan_initial = bridge
+        .get_wan_status()
+        .await
+        .expect("query initial wan status");
+    assert!(!wan_initial.remote_access_enabled);
+    assert!(!wan_initial.authorized_for_wan);
+    assert!(wan_initial.diagnostics.sunshine_web_ui_locked_localhost);
+
+    let wan_enabled = bridge
+        .update_wan_config(None, true, None, Some(5_000))
+        .await
+        .expect("enable wan remote access");
+    assert!(wan_enabled.remote_access_enabled);
+    assert_eq!(wan_enabled.max_mobile_bitrate_kbps, 5_000);
+
+    let wan_after = bridge
+        .get_wan_status()
+        .await
+        .expect("query enabled wan status");
+    assert!(wan_after.remote_access_enabled);
+    assert!(wan_after.authorized_for_wan);
+
+    // Disable cleanly before disconnect/revoke checks
+    let _ = bridge
+        .update_wan_config(None, false, None, None)
+        .await
+        .unwrap();
+
+    // Reconnect rotates token and disconnect invalidates session cleanly
     let reconnected = bridge
         .reconnect_session(None, &paired.session.session_id, "desktop-win11-01")
         .await

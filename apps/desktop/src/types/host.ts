@@ -185,6 +185,7 @@ export type NavTab =
   | "overview"
   | "gaming"
   | "desktop"
+  | "wan_remote"
   | "control_plane"
   | "hardware"
   | "diagnostics"
@@ -495,4 +496,57 @@ export interface UpdateDevicePermissionsInput {
   gamepad: boolean;
   system_actions: boolean;
   allowed_folders: string[];
+}
+
+export type WanProfilePreset = "mobile_saver" | "balanced" | "high_quality" | "custom";
+
+export interface WanHostPolicy {
+  remote_access_enabled: boolean;
+  preferred_provider: string;
+  default_profile: WanProfilePreset;
+  max_mobile_bitrate_kbps: number;
+  active_wan_session_id: string | null;
+  active_remote_device_id: string | null;
+}
+
+export interface WanLatencySummary {
+  sample_count: number;
+  avg_ms: number | null;
+  median_ms: number | null;
+  p95_ms: number | null;
+  p99_ms: number | null;
+  max_ms: number | null;
+  jitter_ms: number | null;
+  packet_loss_pct: number | null;
+}
+
+export interface WanDiagnosticReport {
+  captured_at_epoch_secs: number;
+  remote_access_enabled: boolean;
+  host_internet_reachable: boolean | null;
+  client_internet_reachable: boolean | null;
+  scope: string;
+  nat_classification: string;
+  ipv4_available: boolean;
+  ipv6_available: boolean;
+  udp_reachability: string;
+  overlay_provider: string | null;
+  overlay_status: string;
+  route_type: string;
+  private_ip_masked: string | null;
+  public_ip_masked: string | null;
+  overlay_ip: string | null;
+  host_upload_mbps: number | null;
+  client_download_mbps: number | null;
+  latency: WanLatencySummary;
+  sunshine_desktop_ready: boolean;
+  sunshine_web_ui_locked_localhost: boolean;
+  warnings: string[];
+}
+
+export interface ControlPlaneWanStatusView {
+  remote_access_enabled: boolean;
+  authorized_for_wan: boolean;
+  wan_policy: WanHostPolicy;
+  diagnostics: WanDiagnosticReport;
 }

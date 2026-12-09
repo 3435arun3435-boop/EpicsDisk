@@ -9,6 +9,7 @@ use nexadesk_client_core::{compute_pairing_proof, sha256_hex, DeviceIdentity, Pa
 use nexadesk_control_plane::error::{ControlPlaneError, ControlPlaneErrorCode};
 use nexadesk_control_plane::transport::{ControlPlaneConnectionState, ControlPlaneTlsClient};
 use nexadesk_host_manager::redact_sensitive_text;
+use nexadesk_host_manager::wan::{WanDiagnosticReport, WanHostPolicy, WanProfilePreset};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::net::SocketAddr;
@@ -890,4 +891,71 @@ impl DesktopControlPlaneBridge {
             .session_token
             .is_some()
     }
+
+    pub async fn get_wan_status(&self) -> Result<ControlPlaneWanStatusView, BridgeError> {
+        let (mut client, admin, sess_opt) = self.build_client()?;
+        let sess_tok = sess_opt.ok_or_else(|| {
+            BridgeError::custom(
+                "unauthorized",
+                "No paired session token stored in desktop bridge",
+                false,
+            )
+        })?;
+        let val = client
+            .get_json("/api/v1/wan/status", Some(&sess_tok))
+            .await
+            .map_err(|e| {
+                let be = map_cp_error(e, &[admin.as_deref(), Some(&sess_tok)]);
+                self.record_client_outcome(&client, Some(&be));
+                be
+            })?;
+        self.record_client_outcome(&client, None);
+        serde_json::from_value(val).map_err(|e| {
+            BridgeError::custom(
+                "control_plane_error",
+                format!("Invalid WAN status payload: {e}"),
+                false,
+            )
+        })
+    }
+
+    pub async fn update_wan_config(
+        &self,
+        admin_token: Option<String>,
+        remote_access_enabled: bool,
+        default_profile: Option<WanProfilePreset>,
+        max_mobile_bitrate_kbps: Option<u32>,
+    ) -> Result<WanHostPolicy, BridgeError> {
+        let (mut client, saved_admin, sess) = self.build_client()?;
+        let bearer = self.resolve_admin_bearer(admin_token, saved_admin)?;
+        let body = json!({
+            "remote_access_enabled": remote_access_enabled,
+            "default_profile": default_profile,
+            "max_mobile_bitrate_kbps": max_mobile_bitrate_kbps,
+        });
+        let val = client
+            .post_json("/api/v1/wan/config", Some(&bearer), Some(body))
+            .await
+            .map_err(|e| {
+                let be = map_cp_error(e, &[Some(&bearer), sess.as_deref()]);
+                self.record_client_outcome(&client, Some(&be));
+                be
+            })?;
+        self.record_client_outcome(&client, None);
+        serde_json::from_value(val["wan_policy"].clone()).map_err(|e| {
+            BridgeError::custom(
+                "control_plane_error",
+                format!("Invalid WAN config payload: {e}"),
+                false,
+            )
+        })
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ControlPlaneWanStatusView {
+    pub remote_access_enabled: bool,
+    pub authorized_for_wan: bool,
+    pub wan_policy: WanHostPolicy,
+    pub diagnostics: WanDiagnosticReport,
 }

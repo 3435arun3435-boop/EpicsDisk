@@ -8,7 +8,8 @@ use nexadesk_host_manager::{
     DesktopAudioAuditReport, DesktopStatusSnapshot, ErrorCode, FailoverDecision,
     GamingActionResult, GamingQualityPreset, GamingTelemetryReport, HostError, HostStatusSnapshot,
     IncidentMarker, IpcCommand, IpcResponse, SessionPermissions, SessionStatus,
-    VirtualGamepadMatrix, WindowsCapabilityReport, WINDOWS_PIPE_NAME,
+    VirtualGamepadMatrix, WanDiagnosticReport, WanHostPolicy, WindowsCapabilityReport,
+    WINDOWS_PIPE_NAME,
 };
 use serde::{Deserialize, Serialize};
 use std::ffi::OsStr;
@@ -403,6 +404,22 @@ impl HostManagerBridge {
         permissions: SessionPermissions,
     ) -> Result<SessionStatus, BridgeError> {
         self.call_typed(IpcCommand::SetSessionPermissions(permissions))
+    }
+
+    pub fn get_wan_diagnostics(&self) -> Result<WanDiagnosticReport, BridgeError> {
+        self.call_typed(IpcCommand::GetWanDiagnostics)
+    }
+
+    pub fn get_wan_policy(&self) -> Result<WanHostPolicy, BridgeError> {
+        self.call_typed(IpcCommand::GetWanPolicy)
+    }
+
+    pub fn set_wan_remote_access(&self, enabled: bool) -> Result<WanHostPolicy, BridgeError> {
+        self.call_typed(IpcCommand::SetWanRemoteAccess(enabled))
+    }
+
+    pub fn disconnect_wan_session(&self) -> Result<WanHostPolicy, BridgeError> {
+        self.call_typed(IpcCommand::DisconnectWanSession)
     }
 
     /// Detects an active Host Manager or spawns `nexadesk-host-manager.exe --serve`

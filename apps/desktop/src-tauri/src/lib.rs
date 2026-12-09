@@ -10,9 +10,10 @@ use bridge::{BridgeError, HostManagerBridge, ShutdownAck};
 use control_plane_client::{
     ControlPlaneAuditEventView, ControlPlaneConfigInput, ControlPlaneCurrentSessionView,
     ControlPlaneDeviceView, ControlPlanePairingChallengeView, ControlPlanePairingOutcome,
-    ControlPlaneSessionView, ControlPlaneStatusSnapshot, DesktopConfirmPairingInput,
-    DesktopControlPlaneBridge, UpdateDevicePermissionsInput,
+    ControlPlaneSessionView, ControlPlaneStatusSnapshot, ControlPlaneWanStatusView,
+    DesktopConfirmPairingInput, DesktopControlPlaneBridge, UpdateDevicePermissionsInput,
 };
+use nexadesk_host_manager::wan::{WanDiagnosticReport, WanHostPolicy, WanProfilePreset};
 use nexadesk_host_manager::{
     AdaptiveProfileRecommendation, DesktopAudioAuditReport, DesktopStatusSnapshot,
     FailoverDecision, GamingActionResult, GamingTelemetryReport, HostStatusSnapshot,
@@ -314,6 +315,62 @@ async fn list_control_plane_audit(
     cp.list_audit_events(admin_token).await
 }
 
+#[tauri::command]
+async fn get_wan_diagnostics(
+    bridge: State<'_, HostManagerBridge>,
+) -> Result<WanDiagnosticReport, BridgeError> {
+    run_blocking_bridge(bridge.inner().clone(), |b| b.get_wan_diagnostics()).await
+}
+
+#[tauri::command]
+async fn get_wan_policy(
+    bridge: State<'_, HostManagerBridge>,
+) -> Result<WanHostPolicy, BridgeError> {
+    run_blocking_bridge(bridge.inner().clone(), |b| b.get_wan_policy()).await
+}
+
+#[tauri::command]
+async fn set_wan_remote_access(
+    bridge: State<'_, HostManagerBridge>,
+    enabled: bool,
+) -> Result<WanHostPolicy, BridgeError> {
+    run_blocking_bridge(bridge.inner().clone(), move |b| {
+        b.set_wan_remote_access(enabled)
+    })
+    .await
+}
+
+#[tauri::command]
+async fn disconnect_wan_session(
+    bridge: State<'_, HostManagerBridge>,
+) -> Result<WanHostPolicy, BridgeError> {
+    run_blocking_bridge(bridge.inner().clone(), |b| b.disconnect_wan_session()).await
+}
+
+#[tauri::command]
+async fn get_control_plane_wan_status(
+    cp: State<'_, DesktopControlPlaneBridge>,
+) -> Result<ControlPlaneWanStatusView, BridgeError> {
+    cp.get_wan_status().await
+}
+
+#[tauri::command]
+async fn update_control_plane_wan_config(
+    cp: State<'_, DesktopControlPlaneBridge>,
+    admin_token: Option<String>,
+    remote_access_enabled: bool,
+    default_profile: Option<WanProfilePreset>,
+    max_mobile_bitrate_kbps: Option<u32>,
+) -> Result<WanHostPolicy, BridgeError> {
+    cp.update_wan_config(
+        admin_token,
+        remote_access_enabled,
+        default_profile,
+        max_mobile_bitrate_kbps,
+    )
+    .await
+}
+
 /// Launches the Tauri 2 Windows System Tray + Native Host Control Dashboard.
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -377,6 +434,12 @@ pub fn run() {
             reconnect_control_plane_session,
             disconnect_control_plane_session,
             list_control_plane_audit,
+            get_wan_diagnostics,
+            get_wan_policy,
+            set_wan_remote_access,
+            disconnect_wan_session,
+            get_control_plane_wan_status,
+            update_control_plane_wan_config,
         ])
         .run(tauri::generate_context!())
         .expect("error while running NexaDesk desktop application");

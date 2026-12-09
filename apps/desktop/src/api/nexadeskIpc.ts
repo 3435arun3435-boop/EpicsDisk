@@ -9,6 +9,7 @@ import type {
   ControlPlanePairingOutcome,
   ControlPlaneSessionView,
   ControlPlaneStatusSnapshot,
+  ControlPlaneWanStatusView,
   DesktopAudioAuditReport,
   DesktopConfirmPairingInput,
   DesktopStatusSnapshot,
@@ -23,6 +24,9 @@ import type {
   ShutdownAck,
   UpdateDevicePermissionsInput,
   VirtualGamepadMatrix,
+  WanDiagnosticReport,
+  WanHostPolicy,
+  WanProfilePreset,
   WindowsCapabilityReport,
 } from "../types/host";
 
@@ -210,5 +214,39 @@ export function listControlPlaneAudit(
 ): Promise<ControlPlaneAuditEventView[]> {
   return invoke<ControlPlaneAuditEventView[]>("list_control_plane_audit", {
     adminToken: adminToken ?? null,
+  });
+}
+
+export function getWanDiagnostics(): Promise<WanDiagnosticReport> {
+  return invoke<WanDiagnosticReport>("get_wan_diagnostics");
+}
+
+export function getWanPolicy(): Promise<WanHostPolicy> {
+  return invoke<WanHostPolicy>("get_wan_policy");
+}
+
+export function setWanRemoteAccess(enabled: boolean): Promise<WanHostPolicy> {
+  return invoke<WanHostPolicy>("set_wan_remote_access", { enabled });
+}
+
+export function disconnectWanSession(): Promise<WanHostPolicy> {
+  return invoke<WanHostPolicy>("disconnect_wan_session");
+}
+
+export function getControlPlaneWanStatus(): Promise<ControlPlaneWanStatusView> {
+  return invoke<ControlPlaneWanStatusView>("get_control_plane_wan_status");
+}
+
+export function updateControlPlaneWanConfig(
+  remoteAccessEnabled: boolean,
+  defaultProfile?: WanProfilePreset,
+  maxMobileBitrateKbps?: number,
+  adminToken?: string
+): Promise<WanHostPolicy> {
+  return invoke<WanHostPolicy>("update_control_plane_wan_config", {
+    adminToken: adminToken ?? null,
+    remoteAccessEnabled,
+    defaultProfile: defaultProfile ?? null,
+    maxMobileBitrateKbps: maxMobileBitrateKbps ?? null,
   });
 }

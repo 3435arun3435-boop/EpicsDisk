@@ -4,6 +4,7 @@ import {
   Activity,
   Cpu,
   Gamepad2,
+  Globe,
   Info,
   LayoutDashboard,
   Monitor,
@@ -36,6 +37,7 @@ import {
 } from "./api/nexadeskIpc";
 import { DesktopPage } from "./components/DesktopPage";
 import { ControlPlanePage } from "./components/ControlPlanePage";
+import { WanRemotePage } from "./components/WanRemotePage";
 import { DiagnosticsPage } from "./components/DiagnosticsPage";
 import { GamingPage } from "./components/GamingPage";
 import { HardwarePage } from "./components/HardwarePage";
@@ -71,6 +73,7 @@ const NAV_ITEMS: Array<{ id: NavTab; label: string; icon: React.ReactNode }> = [
   { id: "overview", label: "Overview", icon: <LayoutDashboard size={17} /> },
   { id: "gaming", label: "Gaming", icon: <Gamepad2 size={17} /> },
   { id: "desktop", label: "Desktop", icon: <Monitor size={17} /> },
+  { id: "wan_remote", label: "Remote Internet", icon: <Globe size={17} /> },
   { id: "control_plane", label: "Control Plane", icon: <ShieldCheck size={17} /> },
   { id: "hardware", label: "Hardware", icon: <Cpu size={17} /> },
   { id: "diagnostics", label: "Diagnostics", icon: <Activity size={17} /> },
@@ -524,6 +527,10 @@ export const App: React.FC = () => {
               status={controlPlaneStatus}
               onStatusUpdated={(next) => setControlPlaneStatus(next)}
             />
+          )}
+
+          {activeTab === "wan_remote" && (
+            <WanRemotePage hostManagerRunning={hostManagerStatus === "RUNNING"} />
           )}
 
           {activeTab === "hardware" && (
