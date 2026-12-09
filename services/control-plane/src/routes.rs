@@ -19,8 +19,12 @@ use nexadesk_client_core::connectivity::{
     ClipboardSyncGate, ConnectivityError, ExtendedSessionPermissions, FileTransferAuthorizer,
     PowerActionKind, QrPairingPayload, TrustedDeviceRecord, TrustedDeviceRegistry,
 };
+use nexadesk_client_core::wan::validate_wan_overlay_ip;
 use nexadesk_client_core::{
     compute_pairing_proof, constant_time_eq_bytes, sha256_hex, DeviceIdentity, PairingChallenge,
+};
+use nexadesk_host_manager::wan::{
+    probe_host_wan_diagnostics, StreamingMode, WanHostPolicy, WanProfilePreset, WanStreamProfile,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -45,6 +49,7 @@ pub struct ControlPlaneState {
     /// Clock hook (defaults to wall-clock `now_epoch_secs` unless overridden in unit tests).
     pub clock_override: Mutex<Option<u64>>,
     pub ready: AtomicBool,
+    pub wan_policy: Mutex<WanHostPolicy>,
 }
 
 impl ControlPlaneState {
@@ -67,6 +72,7 @@ impl ControlPlaneState {
             ephemeral_pins: Mutex::new(HashMap::new()),
             clock_override: Mutex::new(None),
             ready: AtomicBool::new(true),
+            wan_policy: Mutex::new(WanHostPolicy::default()),
         })
     }
 
@@ -223,6 +229,12 @@ pub fn build_router(state: Arc<ControlPlaneState>) -> Router {
         )
         .route("/api/v1/power/request", post(request_power_action_handler))
         .route("/api/v1/power/confirm", post(confirm_power_action_handler))
+        .route("/api/v1/wan/status", get(wan_status_handler))
+        .route("/api/v1/wan/config", post(wan_config_handler))
+        .route(
+            "/api/v1/wan/authorize-session",
+            post(wan_authorize_session_handler),
+        )
         .route("/api/v1/audit", get(list_audit_handler))
         .layer(middleware::from_fn_with_state(
             state.clone(),
@@ -415,6 +427,11 @@ async fn capabilities_handler(
     State(state): State<Arc<ControlPlaneState>>,
 ) -> Json<serde_json::Value> {
     let cfg = state.config.lock().expect("cfg lock");
+    let wan_enabled = state
+        .wan_policy
+        .lock()
+        .expect("wan lock")
+        .remote_access_enabled;
     Json(serde_json::json!({
         "ok": true,
         "protocol_version": PROTOCOL_VERSION,
@@ -425,6 +442,7 @@ async fn capabilities_handler(
         "streaming_engine_control_only": true,
         "sunshine_moonlight_proxied": false,
         "public_wan_relay_active": false,
+        "wan_remote_access_enabled": wan_enabled,
     }))
 }
 
@@ -1423,5 +1441,156 @@ async fn confirm_power_action_handler(
         "ok": true,
         "authorized_action": action,
         "executed_os_power_command": false,
+    })))
+}
+
+async fn wan_status_handler(
+    State(state): State<Arc<ControlPlaneState>>,
+    Extension(meta): Extension<RequestMeta>,
+    headers: HeaderMap,
+) -> Result<Json<serde_json::Value>, ControlPlaneError> {
+    let (dev, sess) =
+        state.require_device_session(&headers, &meta.request_id, &meta.correlation_id)?;
+    let policy = state.wan_policy.lock().expect("wan lock").clone();
+    let policy_for_probe = policy.clone();
+    let diagnostics =
+        tokio::task::spawn_blocking(move || probe_host_wan_diagnostics(&policy_for_probe, &[], 0))
+            .await
+            .map_err(|e| {
+                ControlPlaneError::new(
+                    ControlPlaneErrorCode::InternalError,
+                    format!("WAN diagnostic probe task failed: {e}"),
+                )
+                .with_ids(meta.request_id.clone(), meta.correlation_id.clone())
+            })?;
+    let authorized = !dev.revoked && policy.remote_access_enabled && dev.permissions.view;
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "device_id": dev.device_id,
+        "session_id": sess.session_id,
+        "remote_access_enabled": policy.remote_access_enabled,
+        "authorized_for_wan": authorized,
+        "wan_policy": policy,
+        "diagnostics": diagnostics,
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct UpdateWanConfigRequest {
+    pub remote_access_enabled: bool,
+    pub default_profile: Option<WanProfilePreset>,
+    pub max_mobile_bitrate_kbps: Option<u32>,
+}
+
+async fn wan_config_handler(
+    State(state): State<Arc<ControlPlaneState>>,
+    Extension(meta): Extension<RequestMeta>,
+    headers: HeaderMap,
+    Json(req): Json<UpdateWanConfigRequest>,
+) -> Result<Json<serde_json::Value>, ControlPlaneError> {
+    state.require_admin_auth(&headers, &meta.request_id, &meta.correlation_id)?;
+    let updated = {
+        let mut policy = state.wan_policy.lock().expect("wan lock");
+        policy.remote_access_enabled = req.remote_access_enabled;
+        if let Some(p) = req.default_profile {
+            policy.default_profile = p;
+        }
+        if let Some(cap) = req.max_mobile_bitrate_kbps {
+            policy.max_mobile_bitrate_kbps = cap.clamp(1_000, 30_000);
+        }
+        if !policy.remote_access_enabled {
+            policy.active_wan_session_id = None;
+            policy.active_remote_device_id = None;
+        }
+        policy.clone()
+    };
+    let _ = state.db.append_audit_event(
+        &meta.request_id,
+        &meta.correlation_id,
+        None,
+        "wan_config_updated",
+        "ok",
+        &format!(
+            "remote_access_enabled={} max_kbps={}",
+            updated.remote_access_enabled, updated.max_mobile_bitrate_kbps
+        ),
+    );
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "wan_policy": updated,
+    })))
+}
+
+#[derive(Deserialize)]
+pub struct AuthorizeWanSessionRequest {
+    pub overlay_ip: String,
+    pub streaming_mode: StreamingMode,
+    pub profile_preset: Option<WanProfilePreset>,
+}
+
+async fn wan_authorize_session_handler(
+    State(state): State<Arc<ControlPlaneState>>,
+    Extension(meta): Extension<RequestMeta>,
+    headers: HeaderMap,
+    Json(req): Json<AuthorizeWanSessionRequest>,
+) -> Result<Json<serde_json::Value>, ControlPlaneError> {
+    let (dev, sess) =
+        state.require_device_session(&headers, &meta.request_id, &meta.correlation_id)?;
+    if req.streaming_mode != StreamingMode::SecureWan {
+        return Err(ControlPlaneError::new(
+            ControlPlaneErrorCode::BadRequest,
+            "WAN authorization requires streaming_mode=secure_wan",
+        )
+        .with_ids(meta.request_id, meta.correlation_id));
+    }
+    if validate_wan_overlay_ip(&req.overlay_ip).is_err() {
+        return Err(ControlPlaneError::new(
+            ControlPlaneErrorCode::BadRequest,
+            "WAN endpoint must be an encrypted WireGuard/Tailscale overlay IP (100.64.0.0/10)",
+        )
+        .with_ids(meta.request_id, meta.correlation_id));
+    }
+    let policy_snap = {
+        let mut policy = state.wan_policy.lock().expect("wan lock");
+        if !policy.remote_access_enabled {
+            return Err(ControlPlaneError::new(
+                ControlPlaneErrorCode::Forbidden,
+                "Remote WAN access is disabled by default; enable it on the Windows host first",
+            )
+            .with_ids(meta.request_id, meta.correlation_id));
+        }
+        policy.active_wan_session_id = Some(sess.session_id.clone());
+        policy.active_remote_device_id = Some(dev.device_id.clone());
+        policy.clone()
+    };
+
+    let mut profile =
+        WanStreamProfile::from_preset(req.profile_preset.unwrap_or(policy_snap.default_profile));
+    profile.max_bitrate_kbps = policy_snap.max_mobile_bitrate_kbps;
+    if profile.target_bitrate_kbps > profile.max_bitrate_kbps {
+        profile.target_bitrate_kbps = profile.max_bitrate_kbps;
+    }
+
+    let _ = state.db.append_audit_event(
+        &meta.request_id,
+        &meta.correlation_id,
+        Some(&dev.device_id),
+        "wan_session_authorized",
+        "ok",
+        &format!(
+            "Authorized WAN Desktop stream on overlay {} profile={:?}",
+            req.overlay_ip.trim(),
+            profile.preset
+        ),
+    );
+    Ok(Json(serde_json::json!({
+        "ok": true,
+        "authorized": true,
+        "device_id": dev.device_id,
+        "session_id": sess.session_id,
+        "desktop_target_app": "Desktop",
+        "profile": profile,
+        "estimated_gb_per_hour": profile.estimated_gb_per_hour(),
+        "sunshine_web_ui_locked_localhost": true,
     })))
 }

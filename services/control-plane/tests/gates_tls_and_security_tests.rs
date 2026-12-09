@@ -443,3 +443,120 @@ async fn rate_limiting_db_failure_handling_and_live_tls_pinned_client_roundtrip(
     handle.shutdown().await;
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn wan_routes_enforce_disabled_by_default_overlay_only_and_device_revocation() {
+    let dir = test_dir("wan_cp");
+    let admin = "wan-admin-secret-0123456789";
+    let cfg = ControlPlaneConfig::for_testing(dir.join("cp.sqlite"), dir.join("staging"), admin);
+    let state = Arc::new(ControlPlaneState::initialize(cfg).unwrap());
+    let app = build_router(state);
+
+    let (_sid, tok) = pair_device(&app, admin, "moto-g34-wan").await;
+
+    // 1. Remote WAN access is disabled by default -> status shows false, authorize returns 403 Forbidden
+    let (s_stat, stat_body) =
+        json_call(&app, Method::GET, "/api/v1/wan/status", Some(&tok), None).await;
+    assert_eq!(s_stat, StatusCode::OK);
+    assert_eq!(stat_body["remote_access_enabled"], false);
+    assert_eq!(stat_body["authorized_for_wan"], false);
+
+    let (s_denied, _) = json_call(
+        &app,
+        Method::POST,
+        "/api/v1/wan/authorize-session",
+        Some(&tok),
+        Some(json!({
+            "overlay_ip": "100.88.10.10",
+            "streaming_mode": "secure_wan",
+            "profile_preset": "mobile_saver"
+        })),
+    )
+    .await;
+    assert_eq!(s_denied, StatusCode::FORBIDDEN);
+
+    // 2. Enabling WAN config requires admin auth; non-admin rejected 401
+    let (s_unauth, _) = json_call(
+        &app,
+        Method::POST,
+        "/api/v1/wan/config",
+        Some(&tok),
+        Some(json!({ "remote_access_enabled": true })),
+    )
+    .await;
+    assert_eq!(s_unauth, StatusCode::UNAUTHORIZED);
+
+    let (s_cfg, cfg_body) = json_call(
+        &app,
+        Method::POST,
+        "/api/v1/wan/config",
+        Some(admin),
+        Some(json!({
+            "remote_access_enabled": true,
+            "default_profile": "balanced",
+            "max_mobile_bitrate_kbps": 6000
+        })),
+    )
+    .await;
+    assert_eq!(s_cfg, StatusCode::OK);
+    assert_eq!(cfg_body["wan_policy"]["remote_access_enabled"], true);
+
+    // 3. Raw public IPv4 rejected cleanly (must use encrypted overlay 100.64.0.0/10)
+    let (s_pub, _) = json_call(
+        &app,
+        Method::POST,
+        "/api/v1/wan/authorize-session",
+        Some(&tok),
+        Some(json!({
+            "overlay_ip": "49.205.12.88",
+            "streaming_mode": "secure_wan"
+        })),
+    )
+    .await;
+    assert_eq!(s_pub, StatusCode::BAD_REQUEST);
+
+    // 4. Valid encrypted overlay IP + paired device authorizes Desktop stream & enforces bitrate cap
+    let (s_ok, ok_body) = json_call(
+        &app,
+        Method::POST,
+        "/api/v1/wan/authorize-session",
+        Some(&tok),
+        Some(json!({
+            "overlay_ip": "100.88.10.10",
+            "streaming_mode": "secure_wan",
+            "profile_preset": "high_quality"
+        })),
+    )
+    .await;
+    assert_eq!(s_ok, StatusCode::OK);
+    assert_eq!(ok_body["desktop_target_app"], "Desktop");
+    assert_eq!(ok_body["sunshine_web_ui_locked_localhost"], true);
+    assert_eq!(ok_body["profile"]["target_bitrate_kbps"], 6000);
+    assert_eq!(ok_body["estimated_gb_per_hour"], 2.7);
+
+    // 5. Revoking the device immediately blocks further WAN session authorization
+    let (s_rev, _) = json_call(
+        &app,
+        Method::POST,
+        "/api/v1/devices/moto-g34-wan/revoke",
+        Some(admin),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(s_rev, StatusCode::OK);
+
+    let (s_after_rev, _) = json_call(
+        &app,
+        Method::POST,
+        "/api/v1/wan/authorize-session",
+        Some(&tok),
+        Some(json!({
+            "overlay_ip": "100.88.10.10",
+            "streaming_mode": "secure_wan"
+        })),
+    )
+    .await;
+    assert_eq!(s_after_rev, StatusCode::FORBIDDEN);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

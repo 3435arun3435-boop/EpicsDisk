@@ -14,6 +14,7 @@ pub mod process;
 pub mod stutter;
 pub mod telemetry;
 pub mod virtual_gamepad;
+pub mod wan;
 
 pub use adapters::{DesktopNexaAdapter, EngineAdapter, GamingSunshineAdapter, StartOutcome};
 pub use capabilities::{probe_windows_capabilities, CapabilityProbe, WindowsCapabilityProbe};
@@ -68,4 +69,12 @@ pub use virtual_gamepad::{
     GamepadBackendStatus, GamepadCapabilities, GamepadOwnership, GamepadProbeOutcome,
     LegacyVigemBackend, MockGamepadBackend, ViiperPrototypeBackend, VirtualGamepadBackend,
     VirtualGamepadBackendSummary, VirtualGamepadMatrix, VirtualGamepadRegistry,
+};
+pub use wan::{
+    adapt_wan_profile, classify_ip_scope, classify_nat_indicator, compute_latency_summary,
+    estimated_gb_for_duration, estimated_gb_per_hour, mask_ipv4_for_logs,
+    parse_tailscale_status_json, probe_host_wan_diagnostics, AdaptiveWanDecision, DataCapStatus,
+    LatencySummary, NatClassification, NetworkScope, StreamingMode, TailscalePeerSummary,
+    TailscaleStatusSummary, TunnelRouteType, WanConnectionState, WanDiagnosticReport,
+    WanHostPolicy, WanProfilePreset, WanStreamProfile,
 };

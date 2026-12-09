@@ -33,6 +33,10 @@ pub enum IpcCommand {
     RecommendGamingProfile(GamingQualityPreset),
     GetSessionStatus,
     SetSessionPermissions(SessionPermissions),
+    GetWanDiagnostics,
+    GetWanPolicy,
+    SetWanRemoteAccess(bool),
+    DisconnectWanSession,
     EmergencyDisconnect,
     ShutdownManager,
 }
@@ -197,6 +201,16 @@ fn dispatch_command(req: IpcRequest, manager: &mut HostManager) -> IpcResponse {
         IpcCommand::SetSessionPermissions(perms) => manager
             .set_session_permissions(perms)
             .and_then(|v| serde_json::to_value(v).map_err(ser_err)),
+        IpcCommand::GetWanDiagnostics => {
+            serde_json::to_value(manager.get_wan_diagnostics()).map_err(ser_err)
+        }
+        IpcCommand::GetWanPolicy => serde_json::to_value(manager.get_wan_policy()).map_err(ser_err),
+        IpcCommand::SetWanRemoteAccess(enabled) => {
+            serde_json::to_value(manager.set_wan_remote_access(enabled)).map_err(ser_err)
+        }
+        IpcCommand::DisconnectWanSession => {
+            serde_json::to_value(manager.disconnect_wan_session()).map_err(ser_err)
+        }
         IpcCommand::EmergencyDisconnect => manager
             .emergency_disconnect()
             .and_then(|v| serde_json::to_value(v).map_err(ser_err)),

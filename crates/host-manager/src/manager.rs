@@ -27,6 +27,7 @@ use crate::telemetry::{
     HostTelemetrySample, IncidentMarker, SunshineStreamDiagnostics, CLIENT_TELEMETRY_UNAVAILABLE,
 };
 use crate::virtual_gamepad::{VirtualGamepadMatrix, VirtualGamepadRegistry};
+use crate::wan::{probe_host_wan_diagnostics, WanDiagnosticReport, WanHostPolicy};
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -63,6 +64,7 @@ pub struct HostManager {
     capability_probe: Box<dyn CapabilityProbe>,
     pub gaming: GamingSunshineAdapter,
     pub desktop: DesktopNexaAdapter,
+    wan_policy: WanHostPolicy,
 }
 
 impl HostManager {
@@ -91,6 +93,7 @@ impl HostManager {
             capability_probe,
             gaming,
             desktop,
+            wan_policy: WanHostPolicy::default(),
         };
         mgr.record_event("INFO", "host_manager", "NexaDesk Host Manager initialized");
         mgr
@@ -125,6 +128,7 @@ impl HostManager {
             capability_probe,
             gaming,
             desktop,
+            wan_policy: WanHostPolicy::default(),
         };
         for warn in load_warnings {
             mgr.record_event("WARN", "state_store", &warn);
@@ -733,6 +737,41 @@ impl HostManager {
     pub fn get_desktop_audio_audit(&self) -> DesktopAudioAuditReport {
         let caps = self.capability_probe.probe(self.state);
         audit_desktop_audio_pipeline(&caps.audio_capture_endpoints)
+    }
+
+    /// Runs strictly read-only Phase 8 WAN diagnostics (never mutates firewall, routes, or Sunshine).
+    pub fn get_wan_diagnostics(&self) -> WanDiagnosticReport {
+        probe_host_wan_diagnostics(&self.wan_policy, &[], 0)
+    }
+
+    /// Returns current disabled-by-default WAN remote access policy.
+    pub fn get_wan_policy(&self) -> WanHostPolicy {
+        self.wan_policy.clone()
+    }
+
+    /// Explicitly toggles owner-controlled WAN remote access (clears active WAN session on disable).
+    pub fn set_wan_remote_access(&mut self, enabled: bool) -> WanHostPolicy {
+        self.wan_policy.remote_access_enabled = enabled;
+        if !enabled {
+            self.wan_policy.active_wan_session_id = None;
+            self.wan_policy.active_remote_device_id = None;
+            self.record_event("INFO", "wan", "WAN remote access disabled safely");
+        } else {
+            self.record_event(
+                "WARN",
+                "wan",
+                "WAN remote access enabled by owner opt-in (overlay + auth required)",
+            );
+        }
+        self.wan_policy.clone()
+    }
+
+    /// Safely disconnects an active WAN session without altering local USB/Wi-Fi streaming.
+    pub fn disconnect_wan_session(&mut self) -> WanHostPolicy {
+        self.wan_policy.active_wan_session_id = None;
+        self.wan_policy.active_remote_device_id = None;
+        self.record_event("INFO", "wan", "WAN remote session disconnected safely");
+        self.wan_policy.clone()
     }
 
     fn record_failure(&mut self, msg: &str) {
